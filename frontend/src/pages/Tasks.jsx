@@ -1,57 +1,74 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { 
-  getTasks, 
-  getTaskMetrics, 
-  createTask, 
-  updateTask, 
-  updateTaskStatus, 
-  deleteTask, 
-  getUsers 
+import { Input } from '../components/ui/Input';
+import { Textarea } from '../components/ui/Textarea';
+import { Select } from '../components/ui/Select';
+import { Skeleton } from '../components/ui/Skeleton';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/Dialog';
+import {
+  getTasks,
+  getTaskMetrics,
+  createTask,
+  updateTask,
+  updateTaskStatus,
+  deleteTask,
+  getUsers,
+  getDocuments
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
-import { 
-  CheckSquare, 
-  ArrowLeft, 
-  RefreshCw, 
-  Search, 
-  AlertCircle, 
-  User as UserIcon, 
-  FileText, 
-  Clock, 
-  Filter, 
-  Plus, 
-  Kanban, 
-  List as ListIcon, 
-  Trash2, 
-  Edit3, 
-  AlertTriangle, 
-  ChevronRight, 
-  ChevronLeft, 
-  CheckCircle2, 
-  CircleDashed, 
-  X, 
-  Check, 
-  Calendar, 
-  Flame, 
-  GripVertical 
+import {
+  CheckSquare,
+  RefreshCw,
+  Search,
+  AlertCircle,
+  User as UserIcon,
+  FileText,
+  Clock,
+  Filter,
+  Plus,
+  Kanban,
+  List as ListIcon,
+  Trash2,
+  Edit3,
+  AlertTriangle,
+  ChevronRight,
+  ChevronLeft,
+  CheckCircle2,
+  CircleDashed,
+  Check,
+  Calendar,
+  Flame,
+  GripVertical
 } from 'lucide-react';
+
+function normalizeMetrics(raw = {}) {
+  return {
+    total: raw.total ?? raw.totalTasks ?? 0,
+    todo: raw.todo ?? raw.todoTasks ?? 0,
+    inProgress: raw.inProgress ?? raw.inProgressTasks ?? 0,
+    completed: raw.completed ?? raw.completedTasks ?? 0,
+    overdue: raw.overdue ?? raw.overdueTasks ?? 0
+  };
+}
 
 export function Tasks() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+
   const [tasks, setTasks] = useState([]);
   const [metrics, setMetrics] = useState({
-    totalTasks: 0,
-    todoTasks: 0,
-    inProgressTasks: 0,
-    completedTasks: 0,
-    overdueTasks: 0
+    total: 0,
+    todo: 0,
+    inProgress: 0,
+    completed: 0,
+    overdue: 0
   });
   const [usersList, setUsersList] = useState([]);
+  const [documentsList, setDocumentsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -60,7 +77,16 @@ export function Tasks() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [assigneeFilter, setAssigneeFilter] = useState('all'); // 'all' | 'mine'
-  const [searchTerm, setSearchTerm] = useState('');
+  const urlQuery = searchParams.get('q');
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
+  const [searchTerm, setSearchTerm] = useState(() => urlQuery || '');
+
+  if (urlQuery !== prevUrlQuery) {
+    setPrevUrlQuery(urlQuery);
+    if (urlQuery !== null) {
+      setSearchTerm(urlQuery);
+    }
+  }
 
   // Drag and Drop state
   const [draggedTaskId, setDraggedTaskId] = useState(null);
@@ -68,71 +94,105 @@ export function Tasks() {
 
   // Dialog state
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState(null); // null = new, object = edit
+  const [editingTask, setEditingTask] = useState(null);
   const [dialogTitle, setDialogTitle] = useState('');
   const [dialogDesc, setDialogDesc] = useState('');
   const [dialogStatus, setDialogStatus] = useState('todo');
   const [dialogPriority, setDialogPriority] = useState('medium');
   const [dialogAssignee, setDialogAssignee] = useState('');
   const [dialogDeadline, setDialogDeadline] = useState('');
+  const [dialogRelatedDoc, setDialogRelatedDoc] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
   // Delete confirmation
   const [deletingTask, setDeletingTask] = useState(null);
 
-  // Current logged in user ID
   const currentUserId = user?._id || user?.userId;
 
-  // Load tasks & metrics concurrently
-  const loadData = useCallback(async () => {
+  const fetchAllTaskData = useCallback(async () => {
+    const [tasksRes, metricsRes, usersRes, docsRes] = await Promise.allSettled([
+      getTasks(),
+      getTaskMetrics(),
+      getUsers(),
+      getDocuments({ limit: 50 })
+    ]);
+
+    if (tasksRes.status !== 'fulfilled') {
+      throw new Error(tasksRes.reason?.message || 'Failed to fetch tasks');
+    }
+
+    return {
+      tasks: tasksRes.value.data || [],
+      metrics: metricsRes.status === 'fulfilled' && metricsRes.value.data
+        ? normalizeMetrics(metricsRes.value.data)
+        : null,
+      users: usersRes.status === 'fulfilled' && usersRes.value.data ? usersRes.value.data : [],
+      documents: docsRes.status === 'fulfilled' && docsRes.value.data ? docsRes.value.data : []
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchAllTaskData()
+      .then((res) => {
+        if (!active) return;
+        setTasks(res.tasks);
+        if (res.metrics) setMetrics(res.metrics);
+        setUsersList(res.users);
+        setDocumentsList(res.documents);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message || 'Failed to load tasks');
+        toast.error('Could not load tasks: ' + err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchAllTaskData]);
+
+  const handleRefresh = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [tasksRes, metricsRes, usersRes] = await Promise.allSettled([
-        getTasks(),
-        getTaskMetrics(),
-        getUsers()
-      ]);
-
-      if (tasksRes.status === 'fulfilled') {
-        setTasks(tasksRes.value.data || []);
-      } else {
-        throw new Error(tasksRes.reason?.message || 'Failed to fetch tasks');
-      }
-
-      if (metricsRes.status === 'fulfilled' && metricsRes.value.data) {
-        setMetrics(metricsRes.value.data);
-      }
-
-      if (usersRes.status === 'fulfilled' && usersRes.value.data) {
-        setUsersList(usersRes.value.data);
-      }
+      const res = await fetchAllTaskData();
+      setTasks(res.tasks);
+      if (res.metrics) setMetrics(res.metrics);
+      setUsersList(res.users);
+      setDocumentsList(res.documents);
     } catch (err) {
-      setError(err.message || 'Failed to fetch tasks from database');
+      setError(err.message || 'Failed to load tasks');
       toast.error('Could not load tasks: ' + err.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const refreshMetricsOnly = async () => {
+    const mRes = await getTaskMetrics().catch(() => null);
+    if (mRes?.data) {
+      setMetrics(normalizeMetrics(mRes.data));
+    }
+  };
 
-  // Open Dialog for create or edit
   const handleOpenDialog = (task = null, defaultCol = 'todo') => {
     if (task) {
       setEditingTask(task);
       setDialogTitle(task.title || '');
       setDialogDesc(task.description || '');
       setDialogStatus(
-        task.status === 'completed' ? 'completed' :
-        task.status === 'in-progress' ? 'in-progress' : 'todo'
+        task.status === 'completed' || task.status === 'COMPLETED' ? 'completed' :
+        task.status === 'in-progress' || task.status === 'IN_PROGRESS' ? 'in-progress' : 'todo'
       );
-      setDialogPriority(task.priority || 'medium');
+      setDialogPriority((task.priority || 'medium').toLowerCase());
       setDialogAssignee(task.assignedTo?._id || task.assignee?._id || task.assignedTo || task.assignee || '');
       const rawDate = task.dueDate || task.deadline;
       setDialogDeadline(rawDate ? new Date(rawDate).toISOString().split('T')[0] : '');
+      setDialogRelatedDoc(task.relatedDocument?._id || task.relatedDocument || '');
     } else {
       setEditingTask(null);
       setDialogTitle('');
@@ -141,11 +201,11 @@ export function Tasks() {
       setDialogPriority('medium');
       setDialogAssignee(currentUserId || '');
       setDialogDeadline('');
+      setDialogRelatedDoc('');
     }
     setIsDialogOpen(true);
   };
 
-  // Submit Task Form (Create or Update)
   const handleSaveTask = async (e) => {
     e.preventDefault();
     if (!dialogTitle.trim()) {
@@ -160,22 +220,23 @@ export function Tasks() {
         description: dialogDesc.trim(),
         status: dialogStatus,
         priority: dialogPriority,
-        assignee: dialogAssignee || undefined,
-        assignedTo: dialogAssignee || undefined,
-        deadline: dialogDeadline ? new Date(dialogDeadline) : undefined,
-        dueDate: dialogDeadline ? new Date(dialogDeadline) : undefined
+        assignee: dialogAssignee || null,
+        assignedTo: dialogAssignee || null,
+        deadline: dialogDeadline ? new Date(dialogDeadline).toISOString() : null,
+        dueDate: dialogDeadline ? new Date(dialogDeadline).toISOString() : null,
+        relatedDocument: dialogRelatedDoc || null
       };
 
       if (editingTask) {
         await updateTask(editingTask._id, payload);
-        toast.success('Task updated successfully');
+        toast.success('Task updated');
       } else {
         await createTask(payload);
-        toast.success('Task created successfully');
+        toast.success('Task created');
       }
 
       setIsDialogOpen(false);
-      loadData();
+      await handleRefresh();
     } catch (err) {
       toast.error(err.message || 'Failed to save task');
     } finally {
@@ -183,26 +244,20 @@ export function Tasks() {
     }
   };
 
-  // Quick Status Shift
   const handleShiftStatus = async (task, newStatus) => {
     const prevTasks = [...tasks];
-    // Optimistic UI update
-    setTasks(prev => prev.map(t => t._id === task._id ? { ...t, status: newStatus } : t));
+    setTasks((prev) => prev.map((t) => (t._id === task._id ? { ...t, status: newStatus } : t)));
 
     try {
       await updateTaskStatus(task._id, newStatus);
-      toast.success(`Task shifted to ${newStatus.replace('-', ' ')}`);
-      // Refresh metrics silently
-      const mRes = await getTaskMetrics().catch(() => null);
-      if (mRes && mRes.data) setMetrics(mRes.data);
+      toast.success(`Moved to ${newStatus.replace('-', ' ')}`);
+      await refreshMetricsOnly();
     } catch (err) {
-      // Revert optimistic update
       setTasks(prevTasks);
       toast.error(err.message || 'Failed to update task status');
     }
   };
 
-  // HTML5 Drag and Drop handlers
   const handleDragStart = (e, task) => {
     e.dataTransfer.setData('text/plain', task._id);
     e.dataTransfer.effectAllowed = 'move';
@@ -228,38 +283,34 @@ export function Tasks() {
     setDraggedTaskId(null);
 
     if (!taskId) return;
-    const task = tasks.find(t => t._id === taskId);
+    const task = tasks.find((t) => t._id === taskId);
     if (!task) return;
 
-    // Check if status is already the same
-    const currentStatusNorm = (task.status === 'pending' || task.status === 'TODO') ? 'todo' : task.status;
+    const currentStatusNorm = getNormalizedStatus(task.status);
     if (currentStatusNorm === colStatus) return;
 
     const prevTasks = [...tasks];
-    // Optimistic update
-    setTasks(prev => prev.map(t => t._id === taskId ? { ...t, status: colStatus } : t));
+    setTasks((prev) => prev.map((t) => (t._id === taskId ? { ...t, status: colStatus } : t)));
 
     try {
       await updateTaskStatus(taskId, colStatus);
-      const colLabels = { 'todo': 'To-Do', 'in-progress': 'In Progress', 'completed': 'Completed' };
+      const colLabels = { todo: 'To-Do', 'in-progress': 'In Progress', completed: 'Completed' };
       toast.success(`Moved to "${colLabels[colStatus] || colStatus}"`);
-      const mRes = await getTaskMetrics().catch(() => null);
-      if (mRes && mRes.data) setMetrics(mRes.data);
+      await refreshMetricsOnly();
     } catch (err) {
       setTasks(prevTasks);
       toast.error(err.message || 'Failed to persist task status');
     }
   };
 
-  // Delete Task
   const handleDeleteConfirm = async () => {
     if (!deletingTask) return;
     setActionLoading(true);
     try {
       await deleteTask(deletingTask._id);
-      toast.success('Task removed');
+      toast.success('Task deleted');
       setDeletingTask(null);
-      loadData();
+      await handleRefresh();
     } catch (err) {
       toast.error(err.message || 'Failed to delete task');
     } finally {
@@ -267,7 +318,6 @@ export function Tasks() {
     }
   };
 
-  // Check Overdue helper
   const isOverdue = (task) => {
     const rawDate = task.deadline || task.dueDate;
     if (!rawDate) return false;
@@ -275,7 +325,6 @@ export function Tasks() {
     return new Date(rawDate) < new Date();
   };
 
-  // Normalize task status helper
   const getNormalizedStatus = (status) => {
     if (!status) return 'todo';
     const s = status.toLowerCase();
@@ -285,39 +334,25 @@ export function Tasks() {
     return s;
   };
 
-  // Priority badge styling helper
   const getPriorityBadge = (priority) => {
     const p = (priority || 'medium').toLowerCase();
     switch (p) {
       case 'urgent':
         return (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1">
-            <Flame className="h-3 w-3 text-rose-400" />
+          <Badge variant="error" className="text-[10px] uppercase gap-1">
+            <Flame className="h-3 w-3" />
             Urgent
-          </span>
+          </Badge>
         );
       case 'high':
-        return (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize bg-orange-500/15 text-orange-400 border border-orange-500/30">
-            High
-          </span>
-        );
+        return <Badge variant="warning" className="text-[10px] capitalize">High</Badge>;
       case 'medium':
-        return (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            Medium
-          </span>
-        );
+        return <Badge variant="info" className="text-[10px] capitalize">Medium</Badge>;
       default:
-        return (
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize bg-slate-500/15 text-slate-400 border border-slate-500/30">
-            Low
-          </span>
-        );
+        return <Badge variant="secondary" className="text-[10px] capitalize">Low</Badge>;
     }
   };
 
-  // Filter tasks
   const filteredTasks = tasks.filter((task) => {
     const normStatus = getNormalizedStatus(task.status);
     if (statusFilter !== 'all' && normStatus !== statusFilter) return false;
@@ -345,237 +380,199 @@ export function Tasks() {
     return true;
   });
 
-  // Split tasks by column for Kanban
   const kanbanColumns = [
     {
       id: 'todo',
       title: 'To-Do',
+      subtitle: 'TODO',
       icon: CircleDashed,
-      color: 'text-amber-400',
-      bgColor: 'bg-amber-500/10 border-amber-500/20',
-      accent: 'border-t-amber-500',
-      tasks: filteredTasks.filter(t => getNormalizedStatus(t.status) === 'todo')
+      color: 'text-amber-500',
+      badgeVariant: 'warning',
+      tasks: filteredTasks.filter((t) => getNormalizedStatus(t.status) === 'todo')
     },
     {
       id: 'in-progress',
       title: 'In Progress',
+      subtitle: 'IN_PROGRESS',
       icon: RefreshCw,
-      color: 'text-blue-400',
-      bgColor: 'bg-blue-500/10 border-blue-500/20',
-      accent: 'border-t-blue-500',
-      tasks: filteredTasks.filter(t => getNormalizedStatus(t.status) === 'in-progress')
+      color: 'text-sky-500',
+      badgeVariant: 'info',
+      tasks: filteredTasks.filter((t) => getNormalizedStatus(t.status) === 'in-progress')
     },
     {
       id: 'completed',
       title: 'Completed',
+      subtitle: 'COMPLETED',
       icon: CheckCircle2,
-      color: 'text-emerald-400',
-      bgColor: 'bg-emerald-500/10 border-emerald-500/20',
-      accent: 'border-t-emerald-500',
-      tasks: filteredTasks.filter(t => getNormalizedStatus(t.status) === 'completed')
+      color: 'text-emerald-500',
+      badgeVariant: 'success',
+      tasks: filteredTasks.filter((t) => getNormalizedStatus(t.status) === 'completed')
     }
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full relative z-10">
-      {/* Background glow effects */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-20 right-1/3 w-[500px] h-[300px] bg-teal-600/10 blur-[120px] rounded-full" />
-      </div>
-
-      {/* Header Bar */}
-      <div className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <Link to="/dashboard">
-            <Button variant="ghost" size="sm" className="text-slate-400 hover:text-white">
-              <ArrowLeft className="h-4 w-4 mr-1" />
-              Dashboard
-            </Button>
-          </Link>
-          <div className="h-4 w-px bg-slate-800" />
-          <div className="flex items-center space-x-3">
-            <div className="h-9 w-9 rounded-xl bg-teal-500/15 border border-teal-500/20 text-teal-400 flex items-center justify-center shadow-lg shadow-teal-500/10">
-              <CheckSquare className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">Tasks & Kanban</h1>
-              <p className="text-xs text-slate-400">Sprint planning, workflow status columns, and team velocity</p>
-            </div>
-          </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">Tasks & Kanban</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            Track priorities, deadlines, and sprint progress across columns or list view
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadData}
-            disabled={loading}
-            className="border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-300 text-xs"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin text-teal-400' : ''}`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading} className="text-xs">
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleOpenDialog(null, 'todo')}
-            className="bg-teal-600 hover:bg-teal-500 text-white text-xs shadow-md shadow-teal-600/20"
-          >
-            <Plus className="h-4 w-4 mr-1.5" />
-            Create Task
+          <Button size="sm" onClick={() => handleOpenDialog(null, 'todo')} className="text-xs">
+            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            New Task
           </Button>
         </div>
       </div>
 
-      {/* Task Overview Metrics Cards (Connected to real API metrics) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-8">
-        {/* Total Tasks */}
-        <Card className="bg-slate-900/80 border-slate-800/80 p-4 flex flex-col justify-between shadow-lg">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Total Backlog</span>
-            <CheckSquare className="h-4 w-4 text-slate-500" />
+      {/* Metrics Row (Connected to /api/tasks/metrics) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <Card className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Total Tasks</span>
+            <CheckSquare className="h-4 w-4 text-primary" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-white">{metrics.totalTasks || tasks.length}</span>
-            <Badge variant="outline" className="border-slate-700 text-slate-400 text-[10px]">
-              MongoDB
-            </Badge>
+          <div className="mt-2 text-2xl font-bold text-foreground">
+            {loading ? <Skeleton className="h-7 w-10" /> : metrics.total || tasks.length}
           </div>
         </Card>
 
-        {/* To-Do */}
-        <Card className="bg-slate-900/80 border-slate-800/80 p-4 flex flex-col justify-between shadow-lg">
-          <div className="flex items-center justify-between text-xs text-amber-400">
+        <Card className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-amber-500">
             <span>To-Do</span>
-            <CircleDashed className="h-4 w-4 text-amber-400" />
+            <CircleDashed className="h-4 w-4" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-white">{metrics.todoTasks}</span>
-            <span className="text-[11px] text-amber-400/80 font-medium">Pending</span>
+          <div className="mt-2 text-2xl font-bold text-foreground">
+            {loading ? <Skeleton className="h-7 w-10" /> : metrics.todo}
           </div>
         </Card>
 
-        {/* In Progress */}
-        <Card className="bg-slate-900/80 border-slate-800/80 p-4 flex flex-col justify-between shadow-lg">
-          <div className="flex items-center justify-between text-xs text-blue-400">
+        <Card className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-sky-500">
             <span>In Progress</span>
-            <RefreshCw className="h-4 w-4 text-blue-400" />
+            <RefreshCw className="h-4 w-4" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-white">{metrics.inProgressTasks}</span>
-            <span className="text-[11px] text-blue-400/80 font-medium">Active</span>
+          <div className="mt-2 text-2xl font-bold text-foreground">
+            {loading ? <Skeleton className="h-7 w-10" /> : metrics.inProgress}
           </div>
         </Card>
 
-        {/* Completed */}
-        <Card className="bg-slate-900/80 border-slate-800/80 p-4 flex flex-col justify-between shadow-lg">
-          <div className="flex items-center justify-between text-xs text-emerald-400">
+        <Card className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-emerald-500">
             <span>Completed</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-white">{metrics.completedTasks}</span>
-            <span className="text-[11px] text-emerald-400/80 font-medium">Done</span>
+          <div className="mt-2 text-2xl font-bold text-foreground">
+            {loading ? <Skeleton className="h-7 w-10" /> : metrics.completed}
           </div>
         </Card>
 
-        {/* Overdue */}
-        <Card className={`p-4 flex flex-col justify-between shadow-lg transition-all ${
-          metrics.overdueTasks > 0 ? 'bg-rose-950/20 border-rose-800/40' : 'bg-slate-900/80 border-slate-800/80'
-        }`}>
-          <div className="flex items-center justify-between text-xs text-rose-400">
+        <Card className={`p-4 flex flex-col justify-between ${metrics.overdue > 0 ? 'border-rose-500/40 bg-rose-500/5' : ''}`}>
+          <div className="flex items-center justify-between text-xs text-rose-500">
             <span>Overdue</span>
-            <AlertTriangle className="h-4 w-4 text-rose-400" />
+            <AlertTriangle className="h-4 w-4" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className={`text-2xl font-bold ${metrics.overdueTasks > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-              {metrics.overdueTasks}
-            </span>
-            <span className="text-[11px] text-rose-400/80 font-medium">Attention</span>
+          <div className={`mt-2 text-2xl font-bold ${metrics.overdue > 0 ? 'text-rose-500' : 'text-foreground'}`}>
+            {loading ? <Skeleton className="h-7 w-10" /> : metrics.overdue}
           </div>
         </Card>
       </div>
 
-      {/* Control Bar: Search, Filters, View Toggle */}
-      <div className="mb-6 space-y-3">
+      {/* Control Bar */}
+      <div className="space-y-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          {/* Search */}
-          <div className="flex items-center bg-slate-900/80 border border-slate-800 rounded-xl px-3.5 py-2 shadow-lg max-w-md w-full backdrop-blur-md">
-            <Search className="h-4 w-4 text-slate-400 mr-2.5 shrink-0" />
-            <input
+          <div className="relative flex-1 max-w-md">
+            <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
               type="text"
-              placeholder="Search tasks by title, description, assignee..."
+              placeholder="Search tasks by title, description, or assignee..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="bg-transparent border-none text-xs text-slate-200 placeholder-slate-500 focus:outline-none w-full"
+              className="pl-9 pr-14 text-xs"
             />
             {searchTerm && (
               <button
+                type="button"
                 onClick={() => setSearchTerm('')}
-                className="text-xs text-slate-500 hover:text-slate-300 ml-2"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground hover:text-foreground"
               >
                 Clear
               </button>
             )}
           </div>
 
-          {/* User Isolation Filter + View Switcher */}
-          <div className="flex items-center space-x-2 self-end sm:self-auto">
-            <div className="flex items-center bg-slate-900/80 border border-slate-800 p-1 rounded-xl">
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex items-center bg-card border border-border p-0.5 rounded-lg">
               <button
+                type="button"
                 onClick={() => setAssigneeFilter('all')}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  assigneeFilter === 'all' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  assigneeFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                All Team Tasks
+                All Tasks
               </button>
               <button
+                type="button"
                 onClick={() => setAssigneeFilter('mine')}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  assigneeFilter === 'mine' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  assigneeFilter === 'mine' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 My Tasks
               </button>
             </div>
 
-            <div className="flex items-center bg-slate-900/80 border border-slate-800 p-1 rounded-xl">
+            <div className="flex items-center bg-card border border-border p-0.5 rounded-lg">
               <button
+                type="button"
                 onClick={() => setViewMode('board')}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  viewMode === 'board' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'board' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
-                title="Kanban Board View"
+                title="Kanban board view"
+                aria-label="Kanban board view"
               >
-                <Kanban className="h-4 w-4" />
+                <Kanban className="h-3.5 w-3.5" />
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('list')}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  viewMode === 'list' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'list' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
-                title="List Table View"
+                title="List view"
+                aria-label="List view"
               >
-                <ListIcon className="h-4 w-4" />
+                <ListIcon className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Filters Row */}
-        <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
-          {/* Priority Filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-slate-400 text-xs flex items-center mr-1">
+        {/* Filter Chips */}
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-muted-foreground flex items-center mr-1">
               <Filter className="h-3.5 w-3.5 mr-1" /> Priority:
             </span>
             {['all', 'urgent', 'high', 'medium', 'low'].map((p) => (
               <button
                 key={p}
+                type="button"
                 onClick={() => setPriorityFilter(p)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium capitalize transition-colors ${
-                  priorityFilter === p ? 'bg-slate-700 text-white shadow-sm' : 'bg-slate-900/90 text-slate-400 border border-slate-800 hover:bg-slate-800'
+                className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors border ${
+                  priorityFilter === p
+                    ? 'bg-primary/15 text-primary border-primary/30'
+                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
                 }`}
               >
                 {p}
@@ -583,12 +580,9 @@ export function Tasks() {
             ))}
           </div>
 
-          {/* Status Filter (Active in List View) */}
           {viewMode === 'list' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-slate-400 text-xs flex items-center mr-1">
-                Status:
-              </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground mr-1">Status:</span>
               {[
                 { id: 'all', label: 'All' },
                 { id: 'todo', label: 'To-Do' },
@@ -597,9 +591,12 @@ export function Tasks() {
               ].map((s) => (
                 <button
                   key={s.id}
+                  type="button"
                   onClick={() => setStatusFilter(s.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium capitalize transition-colors ${
-                    statusFilter === s.id ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-900/90 text-slate-400 border border-slate-800 hover:bg-slate-800'
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors border ${
+                    statusFilter === s.id
+                      ? 'bg-primary/15 text-primary border-primary/30'
+                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
                   }`}
                 >
                   {s.label}
@@ -612,34 +609,35 @@ export function Tasks() {
 
       {/* Error State */}
       {error && (
-        <Card className="bg-rose-950/20 border-rose-800/40 p-6 mb-8 text-center space-y-3">
-          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" />
-          <h3 className="text-base font-semibold text-rose-200">Unable to Fetch Tasks</h3>
-          <p className="text-xs text-rose-300/80 max-w-md mx-auto">{error}</p>
-          <Button size="sm" variant="outline" onClick={loadData} className="border-rose-700 text-rose-200 text-xs">
-            Retry Connection
+        <Card className="border-rose-500/30 bg-rose-500/5 p-6 text-center space-y-3">
+          <AlertCircle className="h-7 w-7 text-rose-500 mx-auto" />
+          <h3 className="text-sm font-semibold text-foreground">Unable to load tasks</h3>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">{error}</p>
+          <Button size="sm" variant="outline" onClick={handleRefresh} className="text-xs">
+            Retry
           </Button>
         </Card>
       )}
 
       {/* Loading Skeletons */}
       {loading && !error && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {[1, 2, 3].map((col) => (
-            <div key={col} className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-4 animate-pulse">
-              <div className="h-6 bg-slate-800 rounded w-1/3" />
-              <div className="h-28 bg-slate-800/60 rounded-xl" />
-              <div className="h-28 bg-slate-800/60 rounded-xl" />
-            </div>
+            <Card key={col} className="p-4 space-y-3">
+              <Skeleton className="h-6 w-28" />
+              <Skeleton className="h-24 w-full rounded-xl" />
+              <Skeleton className="h-24 w-full rounded-xl" />
+            </Card>
           ))}
         </div>
       )}
 
       {/* Kanban Board View */}
       {!loading && !error && viewMode === 'board' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
           {kanbanColumns.map((col) => {
             const isDropActive = dropTargetCol === col.id;
+            const ColIcon = col.icon;
 
             return (
               <div
@@ -647,18 +645,17 @@ export function Tasks() {
                 onDragOver={(e) => handleDragOver(e, col.id)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, col.id)}
-                className={`bg-slate-900/70 border rounded-2xl p-4 flex flex-col min-h-[500px] transition-all duration-200 backdrop-blur-md ${
+                className={`rounded-xl border p-3.5 flex flex-col min-h-[480px] transition-all ${
                   isDropActive
-                    ? 'border-indigo-500/80 bg-indigo-950/20 ring-2 ring-indigo-500/30'
-                    : 'border-slate-800 shadow-xl'
+                    ? 'border-primary bg-primary/5 ring-2 ring-primary/25'
+                    : 'border-border bg-card/60'
                 }`}
               >
-                {/* Column Header */}
-                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-                  <div className="flex items-center space-x-2">
-                    <col.icon className={`h-4 w-4 ${col.color}`} />
-                    <h3 className="text-sm font-bold text-white tracking-wide">{col.title}</h3>
-                    <Badge variant="outline" className={`text-[10px] px-2 py-0.5 ${col.bgColor} ${col.color}`}>
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-border">
+                  <div className="flex items-center gap-2">
+                    <ColIcon className={`h-4 w-4 ${col.color}`} />
+                    <h3 className="text-sm font-semibold text-foreground">{col.title}</h3>
+                    <Badge variant={col.badgeVariant} className="text-[10px]">
                       {col.tasks.length}
                     </Badge>
                   </div>
@@ -667,21 +664,22 @@ export function Tasks() {
                     variant="ghost"
                     size="sm"
                     onClick={() => handleOpenDialog(null, col.id)}
-                    className="h-7 w-7 p-0 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg"
+                    className="h-7 w-7 p-0"
                     title={`Add task to ${col.title}`}
+                    aria-label={`Add task to ${col.title}`}
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </Button>
                 </div>
 
-                {/* Column Task Cards */}
-                <div className="flex-1 space-y-3.5 overflow-y-auto max-h-[70vh] pr-1">
+                <div className="flex-1 space-y-3 overflow-y-auto max-h-[70vh] pr-0.5">
                   {col.tasks.length === 0 ? (
-                    <div className="py-12 px-4 text-center border border-dashed border-slate-800 rounded-xl space-y-2">
-                      <p className="text-xs text-slate-500">No tasks in this column</p>
+                    <div className="py-12 px-4 text-center border border-dashed border-border rounded-lg space-y-2">
+                      <p className="text-xs text-muted-foreground">No tasks in {col.title}</p>
                       <button
+                        type="button"
                         onClick={() => handleOpenDialog(null, col.id)}
-                        className="text-xs text-teal-400 hover:text-teal-300 font-medium inline-flex items-center gap-1"
+                        className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1"
                       >
                         <Plus className="h-3 w-3" /> Add task
                       </button>
@@ -696,89 +694,84 @@ export function Tasks() {
                           key={task._id}
                           draggable
                           onDragStart={(e) => handleDragStart(e, task)}
-                          className={`bg-slate-900/95 border-slate-800/90 shadow-md hover:border-slate-700 transition-all cursor-grab active:cursor-grabbing group select-none ${
-                            isDragging ? 'opacity-40 scale-95 border-dashed border-indigo-400' : ''
-                          } ${overdue ? 'border-rose-900/50 hover:border-rose-700/60' : ''}`}
+                          className={`hover:border-primary/40 transition-all cursor-grab active:cursor-grabbing group select-none ${
+                            isDragging ? 'opacity-40 scale-95 border-dashed border-primary' : ''
+                          } ${overdue ? 'border-rose-500/40' : ''}`}
                         >
                           <CardHeader className="p-3.5 pb-2">
                             <div className="flex items-start justify-between gap-1.5 mb-1.5">
-                              <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 {getPriorityBadge(task.priority)}
                                 {overdue && (
-                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1">
+                                  <Badge variant="error" className="text-[10px] gap-1">
                                     <Clock className="h-2.5 w-2.5" />
                                     Overdue
-                                  </span>
+                                  </Badge>
                                 )}
                               </div>
-
-                              <div className="flex items-center opacity-70 group-hover:opacity-100 transition-opacity">
-                                <GripVertical className="h-3.5 w-3.5 text-slate-600" />
-                              </div>
+                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground opacity-50 group-hover:opacity-100 shrink-0" />
                             </div>
 
-                            <CardTitle className="text-sm font-bold text-white group-hover:text-teal-300 transition-colors leading-snug">
+                            <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors leading-snug">
                               {task.title}
                             </CardTitle>
 
                             {task.description && (
-                              <CardDescription className="text-slate-400 text-xs line-clamp-2 mt-1 leading-relaxed">
+                              <CardDescription className="text-xs line-clamp-2 mt-1">
                                 {task.description}
                               </CardDescription>
                             )}
                           </CardHeader>
 
                           <CardContent className="p-3.5 pt-0 space-y-2">
-                            {/* Linked Document */}
                             {task.relatedDocument && (
-                              <div className="flex items-center space-x-1.5 p-1.5 rounded-md bg-slate-950/60 border border-slate-800/80 text-[10px] text-indigo-300 truncate">
-                                <FileText className="h-3 w-3 text-indigo-400 shrink-0" />
+                              <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/60 border border-border text-[11px] text-primary truncate">
+                                <FileText className="h-3 w-3 shrink-0" />
                                 <span className="truncate">{task.relatedDocument.title}</span>
                               </div>
                             )}
 
-                            {/* Assignee & Deadline Row */}
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-800/60 text-[11px] text-slate-400">
-                              <div className="flex items-center space-x-1.5 truncate max-w-[130px]">
-                                <div className="h-5 w-5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                  {((task.assignedTo?.name || task.assignee?.name || 'U')[0]).toUpperCase()}
-                                </div>
-                                <span className="truncate text-slate-300">
+                            <div className="flex items-center justify-between pt-2 border-t border-border text-[11px] text-muted-foreground">
+                              <div className="flex items-center gap-1.5 truncate max-w-[140px]">
+                                <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[10px] font-semibold flex items-center justify-center shrink-0">
+                                  {(task.assignedTo?.name || task.assignee?.name || 'U')[0].toUpperCase()}
+                                </span>
+                                <span className="truncate text-foreground">
                                   {task.assignedTo?.name || task.assignee?.name || 'Unassigned'}
                                 </span>
                               </div>
 
                               {(task.dueDate || task.deadline) && (
-                                <span className={`text-[10px] font-mono flex items-center gap-1 ${overdue ? 'text-rose-400 font-semibold' : 'text-slate-400'}`}>
-                                  <Calendar className="h-3 w-3 text-slate-500" />
+                                <span className={`text-[10px] font-mono flex items-center gap-1 ${overdue ? 'text-rose-500 font-semibold' : ''}`}>
+                                  <Calendar className="h-3 w-3" />
                                   {new Date(task.dueDate || task.deadline).toLocaleDateString()}
                                 </span>
                               )}
                             </div>
                           </CardContent>
 
-                          {/* Quick Column Shift and Actions Footer */}
-                          <CardFooter className="p-2 px-3 border-t border-slate-800/70 bg-slate-950/40 flex items-center justify-between">
-                            {/* Left shift button */}
+                          <CardFooter className="p-2 px-3 border-t border-border bg-muted/30 flex items-center justify-between">
                             {col.id !== 'todo' ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleShiftStatus(task, col.id === 'completed' ? 'in-progress' : 'todo')}
-                                className="h-6 px-1.5 text-slate-400 hover:text-white text-[10px]"
-                                title={col.id === 'completed' ? 'Move to In-Progress' : 'Move to To-Do'}
+                                className="h-6 px-1.5 text-muted-foreground hover:text-foreground"
+                                title={col.id === 'completed' ? 'Move to In Progress' : 'Move to To-Do'}
                               >
                                 <ChevronLeft className="h-3.5 w-3.5" />
                               </Button>
-                            ) : <div className="w-6" />}
+                            ) : (
+                              <div className="w-6" />
+                            )}
 
-                            <div className="flex items-center space-x-1">
+                            <div className="flex items-center gap-1">
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenDialog(task)}
-                                className="h-6 w-6 p-0 text-slate-400 hover:text-indigo-300"
-                                title="Edit Task"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-primary"
+                                title="Edit task"
                               >
                                 <Edit3 className="h-3 w-3" />
                               </Button>
@@ -786,25 +779,26 @@ export function Tasks() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setDeletingTask(task)}
-                                className="h-6 w-6 p-0 text-slate-400 hover:text-rose-400"
-                                title="Delete Task"
+                                className="h-6 w-6 p-0 text-muted-foreground hover:text-rose-500"
+                                title="Delete task"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </Button>
                             </div>
 
-                            {/* Right shift button */}
                             {col.id !== 'completed' ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleShiftStatus(task, col.id === 'todo' ? 'in-progress' : 'completed')}
-                                className="h-6 px-1.5 text-slate-400 hover:text-white text-[10px]"
-                                title={col.id === 'todo' ? 'Move to In-Progress' : 'Move to Completed'}
+                                className="h-6 px-1.5 text-muted-foreground hover:text-foreground"
+                                title={col.id === 'todo' ? 'Move to In Progress' : 'Move to Completed'}
                               >
                                 <ChevronRight className="h-3.5 w-3.5" />
                               </Button>
-                            ) : <div className="w-6" />}
+                            ) : (
+                              <div className="w-6" />
+                            )}
                           </CardFooter>
                         </Card>
                       );
@@ -819,23 +813,23 @@ export function Tasks() {
 
       {/* List View */}
       {!loading && !error && viewMode === 'list' && (
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-xl backdrop-blur-md">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-950/80 text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-muted/60 text-muted-foreground text-[11px] uppercase tracking-wider border-b border-border">
                 <tr>
-                  <th scope="col" className="px-5 py-3 font-semibold">Task Title</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Status</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Priority</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Assignee</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Deadline</th>
-                  <th scope="col" className="px-5 py-3 font-semibold text-right">Actions</th>
+                  <th scope="col" className="px-5 py-3 font-medium">Task</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Priority</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Assignee</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Deadline</th>
+                  <th scope="col" className="px-5 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80 font-sans">
+              <tbody className="divide-y divide-border">
                 {filteredTasks.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-500">
+                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
                       No tasks found matching your filter criteria.
                     </td>
                   </tr>
@@ -845,72 +839,58 @@ export function Tasks() {
                     const overdue = isOverdue(task);
 
                     return (
-                      <tr key={task._id} className="hover:bg-slate-800/40 transition-colors">
-                        <td className="px-5 py-3.5">
+                      <tr key={task._id} className="hover:bg-muted/40 transition-colors">
+                        <td className="px-5 py-3">
                           <button
+                            type="button"
                             onClick={() => handleOpenDialog(task)}
-                            className="font-semibold text-white hover:text-teal-300 text-xs text-left block"
+                            className="font-semibold text-foreground hover:text-primary text-xs text-left block"
                           >
                             {task.title}
                           </button>
                           {task.description && (
-                            <p className="text-slate-400 text-[11px] truncate max-w-sm mt-0.5">
+                            <p className="text-muted-foreground text-[11px] truncate max-w-sm mt-0.5">
                               {task.description}
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <select
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <Select
                             value={normStatus}
                             onChange={(e) => handleShiftStatus(task, e.target.value)}
-                            className={`text-[11px] font-semibold rounded-lg px-2 py-1 bg-slate-950 border border-slate-800 focus:outline-none ${
-                              normStatus === 'completed' ? 'text-emerald-400 border-emerald-500/30' :
-                              normStatus === 'in-progress' ? 'text-blue-400 border-blue-500/30' :
-                              'text-amber-400 border-amber-500/30'
-                            }`}
+                            className="h-7 w-auto text-[11px] font-medium"
+                            aria-label={`Change status for ${task.title}`}
                           >
                             <option value="todo">To-Do</option>
                             <option value="in-progress">In Progress</option>
                             <option value="completed">Completed</option>
-                          </select>
+                          </Select>
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           {getPriorityBadge(task.priority)}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-300">
+                        <td className="px-4 py-3 whitespace-nowrap text-foreground">
                           <span className="flex items-center gap-1.5">
-                            <UserIcon className="h-3 w-3 text-slate-500" />
+                            <UserIcon className="h-3 w-3 text-muted-foreground" />
                             {task.assignedTo?.name || task.assignee?.name || 'Unassigned'}
                           </span>
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap text-[11px] font-mono">
+                        <td className="px-4 py-3 whitespace-nowrap text-[11px] font-mono">
                           {(task.dueDate || task.deadline) ? (
-                            <span className={overdue ? 'text-rose-400 font-bold' : 'text-slate-400'}>
+                            <span className={overdue ? 'text-rose-500 font-semibold' : 'text-muted-foreground'}>
                               {new Date(task.dueDate || task.deadline).toLocaleDateString()}
                               {overdue && ' (Overdue)'}
                             </span>
                           ) : (
-                            <span className="text-slate-600">No deadline</span>
+                            <span className="text-muted-foreground">No deadline</span>
                           )}
                         </td>
-                        <td className="px-5 py-3.5 whitespace-nowrap text-right">
-                          <div className="flex items-center justify-end space-x-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleOpenDialog(task)}
-                              className="h-7 px-2 text-indigo-400 hover:text-indigo-300 hover:bg-slate-800 text-xs"
-                              title="Edit"
-                            >
+                        <td className="px-5 py-3 whitespace-nowrap text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="ghost" size="sm" onClick={() => handleOpenDialog(task)} className="h-7 px-2 text-primary" title="Edit">
                               <Edit3 className="h-3.5 w-3.5" />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setDeletingTask(task)}
-                              className="h-7 px-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 text-xs"
-                              title="Delete"
-                            >
+                            <Button variant="ghost" size="sm" onClick={() => setDeletingTask(task)} className="h-7 px-2 text-rose-500" title="Delete">
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
@@ -922,215 +902,152 @@ export function Tasks() {
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       )}
 
-      {/* Task Creation & Editing Dialog */}
-      {isDialogOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <Card className="bg-slate-900 border-slate-700 max-w-lg w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <form onSubmit={handleSaveTask}>
-              <CardHeader className="border-b border-slate-800 pb-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <div className="h-7 w-7 rounded-lg bg-teal-500/15 text-teal-400 flex items-center justify-center">
-                      <CheckSquare className="h-4 w-4" />
-                    </div>
-                    <CardTitle className="text-base font-bold text-white">
-                      {editingTask ? 'Edit Task' : 'Create New Sprint Task'}
-                    </CardTitle>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsDialogOpen(false)}
-                    className="text-slate-400 hover:text-white p-1 rounded-lg"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <CardDescription className="text-xs text-slate-400 mt-1">
-                  Persist task details, deadlines, and user assignment to MongoDB.
-                </CardDescription>
-              </CardHeader>
+      {/* Create / Edit Task Dialog */}
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-lg" onClose={() => setIsDialogOpen(false)}>
+          <form onSubmit={handleSaveTask}>
+            <DialogHeader>
+              <DialogTitle>{editingTask ? 'Edit Task' : 'Create New Task'}</DialogTitle>
+              <DialogDescription>Set status, priority, assignee, deadline, and optional linked document.</DialogDescription>
+            </DialogHeader>
 
-              <CardContent className="p-6 space-y-4">
-                {/* Title */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Task Title <span className="text-rose-400">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Implement Multi-Tenant JWT Validation"
-                    value={dialogTitle}
-                    onChange={(e) => setDialogTitle(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Description <span className="text-slate-500 font-normal">(Optional)</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Provide acceptance criteria or context for this sprint task..."
-                    value={dialogDesc}
-                    onChange={(e) => setDialogDesc(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-teal-500 resize-none leading-relaxed"
-                  />
-                </div>
-
-                {/* Status and Priority Row */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Status Column
-                    </label>
-                    <select
-                      value={dialogStatus}
-                      onChange={(e) => setDialogStatus(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-500"
-                    >
-                      <option value="todo">To-Do</option>
-                      <option value="in-progress">In Progress</option>
-                      <option value="completed">Completed</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Priority Level
-                    </label>
-                    <select
-                      value={dialogPriority}
-                      onChange={(e) => setDialogPriority(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-500"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Assignee and Deadline Row */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Assignee
-                    </label>
-                    <select
-                      value={dialogAssignee}
-                      onChange={(e) => setDialogAssignee(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-500"
-                    >
-                      <option value="">Unassigned</option>
-                      {usersList.map((u) => (
-                        <option key={u._id} value={u._id}>
-                          {u.name} ({u.role || 'Member'})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Deadline / Due Date
-                    </label>
-                    <input
-                      type="date"
-                      value={dialogDeadline}
-                      onChange={(e) => setDialogDeadline(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-teal-500"
-                    />
-                  </div>
-                </div>
-              </CardContent>
-
-              <CardFooter className="border-t border-slate-800 justify-end p-4 gap-2.5 bg-slate-950/40">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIsDialogOpen(false)}
-                  disabled={actionLoading}
-                  className="border-slate-800 text-slate-400 text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={actionLoading}
-                  className="bg-teal-600 hover:bg-teal-500 text-white text-xs"
-                >
-                  {actionLoading ? (
-                    <>
-                      <RefreshCw className="h-3 w-3 mr-1.5 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Check className="h-3.5 w-3.5 mr-1" />
-                      {editingTask ? 'Update Task' : 'Create Task'}
-                    </>
-                  )}
-                </Button>
-              </CardFooter>
-            </form>
-          </Card>
-        </div>
-      )}
-
-      {/* Delete Confirmation Dialog */}
-      {deletingTask && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <Card className="bg-slate-900 border-slate-700 max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <CardHeader className="p-6 pb-3">
-              <div className="h-10 w-10 rounded-xl bg-rose-500/15 border border-rose-500/20 text-rose-400 flex items-center justify-center mb-3">
-                <Trash2 className="h-5 w-5" />
+            <div className="p-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  Task Title <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Finalize Q4 release checklist"
+                  value={dialogTitle}
+                  onChange={(e) => setDialogTitle(e.target.value)}
+                />
               </div>
-              <CardTitle className="text-base font-bold text-white">
-                Delete Task?
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Are you sure you want to permanently delete sprint task <strong className="text-slate-200">"{deletingTask.title}"</strong>? 
-                This action cannot be undone.
-              </CardDescription>
-            </CardHeader>
-            <CardFooter className="p-4 pt-3 border-t border-slate-800 justify-end gap-2.5 bg-slate-950/40">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setDeletingTask(null)}
-                disabled={actionLoading}
-                className="border-slate-800 text-slate-400 text-xs"
-              >
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  Description <span className="text-muted-foreground font-normal">(Optional)</span>
+                </label>
+                <Textarea
+                  rows={3}
+                  placeholder="Provide acceptance criteria or context..."
+                  value={dialogDesc}
+                  onChange={(e) => setDialogDesc(e.target.value)}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-foreground">Status</label>
+                  <Select value={dialogStatus} onChange={(e) => setDialogStatus(e.target.value)}>
+                    <option value="todo">To-Do</option>
+                    <option value="in-progress">In Progress</option>
+                    <option value="completed">Completed</option>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-foreground">Priority</label>
+                  <Select value={dialogPriority} onChange={(e) => setDialogPriority(e.target.value)}>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-foreground">Assignee</label>
+                  <Select value={dialogAssignee} onChange={(e) => setDialogAssignee(e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {usersList.map((u) => (
+                      <option key={u._id} value={u._id}>
+                        {u.name} ({u.role || 'Member'})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-foreground">Deadline</label>
+                  <Input
+                    type="date"
+                    value={dialogDeadline}
+                    onChange={(e) => setDialogDeadline(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  Linked Document <span className="text-muted-foreground font-normal">(Optional)</span>
+                </label>
+                <Select value={dialogRelatedDoc} onChange={(e) => setDialogRelatedDoc(e.target.value)}>
+                  <option value="">None</option>
+                  {documentsList.map((doc) => (
+                    <option key={doc._id} value={doc._id}>
+                      {doc.title}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setIsDialogOpen(false)} disabled={actionLoading}>
                 Cancel
               </Button>
-              <Button
-                size="sm"
-                onClick={handleDeleteConfirm}
-                disabled={actionLoading}
-                className="bg-rose-600 hover:bg-rose-500 text-white text-xs"
-              >
+              <Button type="submit" size="sm" disabled={actionLoading}>
+                {actionLoading ? (
+                  <>
+                    <RefreshCw className="h-3 w-3 mr-1.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5 mr-1" />
+                    {editingTask ? 'Update Task' : 'Create Task'}
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={Boolean(deletingTask)} onOpenChange={(open) => !open && setDeletingTask(null)}>
+        {deletingTask && (
+          <DialogContent className="max-w-md" onClose={() => setDeletingTask(null)}>
+            <DialogHeader>
+              <DialogTitle>Delete Task?</DialogTitle>
+              <DialogDescription>
+                Are you sure you want to permanently delete <strong>&ldquo;{deletingTask.title}&rdquo;</strong>? This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button size="sm" variant="outline" onClick={() => setDeletingTask(null)} disabled={actionLoading}>
+                Cancel
+              </Button>
+              <Button size="sm" variant="destructive" onClick={handleDeleteConfirm} disabled={actionLoading}>
                 {actionLoading ? (
                   <>
                     <RefreshCw className="h-3 w-3 mr-1.5 animate-spin" />
                     Deleting...
                   </>
                 ) : (
-                  'Permanently Delete'
+                  'Delete Permanently'
                 )}
               </Button>
-            </CardFooter>
-          </Card>
-        </div>
-      )}
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

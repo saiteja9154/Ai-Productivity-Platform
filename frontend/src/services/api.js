@@ -573,15 +573,33 @@ export async function getUsers(params = {}) {
 }
 
 /**
+ * Audit Logs / Activity Feed API
+ */
+export async function getAuditLogs(params = {}) {
+  const res = await fetch(buildUrl('/api/audit-logs', params), {
+    method: 'GET',
+    headers: getRequestHeaders()
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `Failed to fetch activity logs (${res.status})`);
+  }
+  return data;
+}
+
+/**
  * Combined Dashboard Summary
  * Concurrently queries MongoDB collections via backend APIs
  */
 export async function getDashboardSummary() {
-  const [dbRes, docsRes, tasksRes, workflowsRes] = await Promise.allSettled([
+  const [dbRes, docsRes, tasksRes, metricsRes, workflowsRes, auditRes] = await Promise.allSettled([
     checkDbHealth(),
     getDocuments(),
     getTasks(),
-    getWorkflows()
+    getTaskMetrics(),
+    getWorkflows(),
+    getAuditLogs({ limit: 12 })
   ]);
 
   return {
@@ -590,8 +608,11 @@ export async function getDashboardSummary() {
     documentsError: docsRes.status === 'rejected' ? docsRes.reason.message : null,
     tasks: tasksRes.status === 'fulfilled' ? (tasksRes.value.data || []) : [],
     tasksError: tasksRes.status === 'rejected' ? tasksRes.reason.message : null,
+    taskMetrics: metricsRes.status === 'fulfilled' ? (metricsRes.value.data || null) : null,
     workflows: workflowsRes.status === 'fulfilled' ? (workflowsRes.value.data || []) : [],
-    workflowsError: workflowsRes.status === 'rejected' ? workflowsRes.reason.message : null
+    workflowsError: workflowsRes.status === 'rejected' ? workflowsRes.reason.message : null,
+    auditLogs: auditRes.status === 'fulfilled' ? (auditRes.value.data || []) : [],
+    auditLogsError: auditRes.status === 'rejected' ? auditRes.reason.message : null
   };
 }
 
@@ -632,6 +653,7 @@ export default {
   aiGenerateEmail,
   aiGenerateContent,
   getUsers,
+  getAuditLogs,
   getDashboardSummary
 };
 

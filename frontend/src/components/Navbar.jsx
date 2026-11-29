@@ -1,27 +1,25 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../hooks/useTheme';
 import { Button } from './ui/Button';
-import { Badge } from './ui/Badge';
-import { 
-  Sparkles, 
-  User as UserIcon, 
-  LogOut, 
-  LayoutDashboard, 
-  FileText, 
-  CheckSquare, 
-  GitFork, 
-  Bot,
-  LogIn, 
-  UserPlus, 
-  Menu, 
-  X 
+import {
+  Sparkles,
+  LogOut,
+  LayoutDashboard,
+  LogIn,
+  UserPlus,
+  Menu,
+  X,
+  Sun,
+  Moon,
+  ArrowRight
 } from 'lucide-react';
 
 export function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
-  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = () => {
@@ -30,188 +28,131 @@ export function Navbar() {
     navigate('/login');
   };
 
-  const navLinks = [
-    { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Documents', path: '/documents', icon: FileText },
-    { name: 'Tasks', path: '/tasks', icon: CheckSquare },
-    ...(isAuthenticated ? [
-      { name: 'Workflows', path: '/workflows', icon: GitFork },
-      { name: 'AI Studio', path: '/ai', icon: Bot }
-    ] : [])
-  ];
-
   const closeMenu = () => setMobileMenuOpen(false);
 
   return (
-    <header className="border-b border-slate-800/80 backdrop-blur-md bg-slate-950/80 sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Brand Logo & Desktop Nav Links */}
-        <div className="flex items-center space-x-6">
-          <Link to="/" onClick={closeMenu} className="flex items-center space-x-3 group">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-500/25 group-hover:scale-105 transition-transform">
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <span className="font-bold text-base tracking-tight text-white group-hover:text-indigo-300 transition-colors">
-                AI Productivity Platform
-              </span>
-            </div>
-          </Link>
+    <header className="border-b border-border backdrop-blur-md bg-background/85 sticky top-0 z-40">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+        {/* Brand */}
+        <Link to="/" onClick={closeMenu} className="flex items-center gap-2.5 group">
+          <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <span className="font-semibold text-sm tracking-tight text-foreground">
+            AI Productivity
+          </span>
+        </Link>
 
-          {/* Desktop Accessible Navigation Links */}
-          <nav className="hidden md:flex items-center space-x-1">
-            {navLinks.map((link) => {
-              const Icon = link.icon;
-              const isActive = location.pathname === link.path;
-              return (
-                <Link
-                  key={link.path}
-                  to={link.path}
-                  className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{link.name}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+        {/* Desktop Actions */}
+        <div className="hidden md:flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="h-8 w-8 rounded-lg border border-border bg-card hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
 
-        {/* User Context & Actions */}
-        <div className="hidden md:flex items-center space-x-3">
           {isAuthenticated ? (
-            <div className="flex items-center space-x-3">
-              <Link
-                to="/profile"
-                className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                  location.pathname === '/profile'
-                    ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-300'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                <div className="h-6 w-6 rounded-full bg-indigo-500/20 flex items-center justify-center text-indigo-400">
-                  <UserIcon className="h-3.5 w-3.5" />
-                </div>
-                <span className="font-semibold">{user?.name || 'User'}</span>
-                <Badge variant={user?.role === 'admin' ? 'success' : 'secondary'} className="text-[10px] px-1.5 py-0">
-                  {user?.role || 'user'}
-                </Badge>
+            <>
+              <Link to="/dashboard">
+                <Button size="sm" className="text-xs">
+                  <LayoutDashboard className="h-3.5 w-3.5 mr-1.5" />
+                  Open Workspace
+                  <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
               </Link>
-
+              <Link to="/settings">
+                <Button variant="outline" size="sm" className="text-xs">
+                  {user?.name || 'Account'}
+                </Button>
+              </Link>
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={handleLogout}
-                className="border-slate-800 bg-slate-900/60 hover:bg-rose-950/40 hover:border-rose-800 text-slate-300 hover:text-rose-300 transition-colors"
-                title="Log out of session"
+                className="text-xs text-muted-foreground hover:text-rose-500"
+                title="Sign out"
               >
-                <LogOut className="h-3.5 w-3.5 mr-1.5 text-slate-400 group-hover:text-rose-400" />
-                <span className="text-xs">Logout</span>
+                <LogOut className="h-3.5 w-3.5" />
               </Button>
-            </div>
+            </>
           ) : (
-            <div className="flex items-center space-x-2">
+            <>
               <Link to="/login">
-                <Button variant="ghost" size="sm" className="text-xs text-slate-300 hover:text-white">
+                <Button variant="ghost" size="sm" className="text-xs">
                   <LogIn className="h-3.5 w-3.5 mr-1.5" />
                   Sign In
                 </Button>
               </Link>
               <Link to="/signup">
-                <Button size="sm" className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30">
+                <Button size="sm" className="text-xs">
                   <UserPlus className="h-3.5 w-3.5 mr-1.5" />
-                  Sign Up
+                  Get Started
                 </Button>
               </Link>
-            </div>
+            </>
           )}
         </div>
 
-        {/* Mobile Hamburger Button */}
-        <div className="flex md:hidden items-center space-x-2">
+        {/* Mobile Actions */}
+        <div className="flex md:hidden items-center gap-2">
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white focus:outline-none"
-            aria-label="Toggle Navigation Menu"
+            type="button"
+            onClick={toggleTheme}
+            className="h-8 w-8 rounded-lg border border-border bg-card flex items-center justify-center text-muted-foreground"
+            aria-label="Toggle theme"
           >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="p-2 rounded-lg border border-border bg-card text-foreground"
+            aria-label="Toggle menu"
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Menu Dropdown */}
+      {/* Mobile Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-800 bg-slate-950/95 px-4 pt-3 pb-5 space-y-3 shadow-2xl backdrop-blur-xl">
-          <div className="space-y-1">
-            {navLinks.map((link) => {
-              const Icon = link.icon;
-              const isActive = location.pathname === link.path;
-              return (
-                <Link
-                  key={link.path}
-                  to={link.path}
-                  onClick={closeMenu}
-                  className={`flex items-center space-x-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-900'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 text-indigo-400" />
-                  <span>{link.name}</span>
-                </Link>
-              );
-            })}
-          </div>
-
-          <div className="pt-3 border-t border-slate-800 space-y-2">
-            {isAuthenticated ? (
-              <div className="space-y-2">
-                <Link
-                  to="/profile"
-                  onClick={closeMenu}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-200"
-                >
-                  <div className="flex items-center space-x-2">
-                    <UserIcon className="h-4 w-4 text-indigo-400" />
-                    <span>{user?.name || 'User Profile'}</span>
-                  </div>
-                  <Badge variant={user?.role === 'admin' ? 'success' : 'secondary'} className="text-[10px]">
-                    {user?.role || 'user'}
-                  </Badge>
-                </Link>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleLogout}
-                  className="w-full justify-center border-slate-800 bg-slate-900/60 text-rose-300 hover:bg-rose-950/40 hover:border-rose-800 text-xs py-2"
-                >
-                  <LogOut className="h-3.5 w-3.5 mr-1.5" />
-                  <span>Logout</span>
+        <div className="md:hidden border-t border-border bg-background px-4 py-4 space-y-2">
+          {isAuthenticated ? (
+            <>
+              <Link to="/dashboard" onClick={closeMenu} className="block">
+                <Button className="w-full justify-center text-xs">
+                  <LayoutDashboard className="h-3.5 w-3.5 mr-1.5" />
+                  Open Workspace
                 </Button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <Link to="/login" onClick={closeMenu}>
-                  <Button variant="outline" size="sm" className="w-full text-xs border-slate-800 text-slate-300">
-                    <LogIn className="h-3.5 w-3.5 mr-1.5" />
-                    Sign In
-                  </Button>
-                </Link>
-                <Link to="/signup" onClick={closeMenu}>
-                  <Button size="sm" className="w-full text-xs bg-indigo-600 hover:bg-indigo-500 text-white">
-                    <UserPlus className="h-3.5 w-3.5 mr-1.5" />
-                    Sign Up
-                  </Button>
-                </Link>
-              </div>
-            )}
-          </div>
+              </Link>
+              <Link to="/settings" onClick={closeMenu} className="block">
+                <Button variant="outline" className="w-full justify-center text-xs">
+                  Settings ({user?.name || 'Account'})
+                </Button>
+              </Link>
+              <Button variant="ghost" onClick={handleLogout} className="w-full justify-center text-xs text-rose-500">
+                <LogOut className="h-3.5 w-3.5 mr-1.5" />
+                Sign Out
+              </Button>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <Link to="/login" onClick={closeMenu}>
+                <Button variant="outline" size="sm" className="w-full text-xs">
+                  Sign In
+                </Button>
+              </Link>
+              <Link to="/signup" onClick={closeMenu}>
+                <Button size="sm" className="w-full text-xs">
+                  Get Started
+                </Button>
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </header>

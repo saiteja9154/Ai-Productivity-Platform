@@ -1,38 +1,53 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../hooks/useTheme';
 import authService from '../services/authService';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { 
-  User as UserIcon, 
-  Mail, 
-  ShieldCheck, 
-  Calendar, 
-  CheckCircle2, 
-  AlertCircle, 
-  Loader2, 
-  Save, 
-  Sparkles,
-  RefreshCw
+import { Input } from '../components/ui/Input';
+import { toast } from 'sonner';
+import {
+  User as UserIcon,
+  Mail,
+  ShieldCheck,
+  Calendar,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Save,
+  RefreshCw,
+  Sun,
+  Moon,
+  Bell,
+  LogOut,
+  KeyRound
 } from 'lucide-react';
 
-export function Profile() {
-  const { user, updateUser, refreshProfile } = useAuth();
+const NOTIF_PREFS_KEY = 'ai_productivity_notif_prefs';
 
-  const [name, setName] = useState(user?.name || '');
-  const [email, setEmail] = useState(user?.email || '');
+function loadNotifPrefs() {
+  try {
+    const raw = localStorage.getItem(NOTIF_PREFS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return { overdueAlerts: true, activityFeed: true };
+}
+
+export function Profile() {
+  const { user, updateUser, refreshProfile, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const navigate = useNavigate();
+
+  const [name, setName] = useState(() => user?.name || '');
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
-
-  useEffect(() => {
-    if (user) {
-      setName(user.name || '');
-      setEmail(user.email || '');
-    }
-  }, [user]);
+  const [notifPrefs, setNotifPrefs] = useState(loadNotifPrefs);
 
   const handleUpdate = async (e) => {
     e.preventDefault();
@@ -52,9 +67,11 @@ export function Profile() {
       });
 
       updateUser(updatedData);
-      setSuccessMessage('Profile updated successfully!');
+      setSuccessMessage('Profile updated successfully.');
+      toast.success('Profile updated');
     } catch (err) {
       setErrorMessage(err.message || 'Failed to update profile.');
+      toast.error(err.message || 'Failed to update profile');
     } finally {
       setLoading(false);
     }
@@ -65,25 +82,42 @@ export function Profile() {
     setSuccessMessage(null);
     setErrorMessage(null);
     try {
-      await refreshProfile();
-      setSuccessMessage('Profile reloaded from server.');
+      const fresh = await refreshProfile();
+      if (fresh?.name) setName(fresh.name);
+      setSuccessMessage('Profile synced from server.');
+      toast.success('Profile synced');
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to reload profile.');
+      setErrorMessage(err.message || 'Failed to sync profile.');
     } finally {
       setIsRefreshing(false);
     }
   };
 
+  const handleToggleNotifPref = (key) => {
+    setNotifPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      toast.success('Notification preference saved');
+      return next;
+    });
+  };
+
+  const handleSignOut = () => {
+    logout();
+    navigate('/login');
+  };
+
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
     try {
-      const d = new Date(dateString);
-      return d.toLocaleDateString('en-US', {
+      return new Date(dateString).toLocaleDateString('en-US', {
         year: 'numeric',
         month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
+        day: 'numeric'
       });
     } catch {
       return dateString;
@@ -91,20 +125,13 @@ export function Profile() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full relative z-10">
-      {/* Background glow */}
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-20 left-1/3 w-[500px] h-[300px] bg-indigo-600/10 blur-[130px] rounded-full" />
-      </div>
-
-      <div className="mb-8 flex items-center justify-between">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center space-x-3">
-            <UserIcon className="h-8 w-8 text-indigo-400" />
-            <span>User Profile & Account</span>
-          </h1>
-          <p className="text-slate-400 text-sm mt-1">
-            Manage your account credentials and platform identity settings
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">Settings</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            Manage your profile, workspace appearance, notifications, and session
           </p>
         </div>
 
@@ -113,162 +140,247 @@ export function Profile() {
           size="sm"
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-300"
+          className="text-xs self-start sm:self-auto"
         >
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isRefreshing ? 'animate-spin text-indigo-400' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
           {isRefreshing ? 'Syncing...' : 'Sync Profile'}
         </Button>
       </div>
 
       {successMessage && (
-        <div className="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm flex items-center space-x-3 shadow-lg shadow-emerald-950/20">
-          <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
+        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2.5">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{successMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm flex items-center space-x-3 shadow-lg shadow-rose-950/20">
-          <AlertCircle className="h-5 w-5 flex-shrink-0" />
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2.5">
+          <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Left Column: Account Details Overview */}
-        <Card className="bg-slate-900/80 border-slate-800 shadow-xl backdrop-blur-md h-fit">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Account Overview */}
+        <Card className="h-fit">
           <CardHeader>
-            <div className="flex items-center space-x-3">
-              <div className="h-12 w-12 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 text-lg font-bold">
+            <div className="flex items-center gap-3">
+              <div className="h-11 w-11 rounded-xl bg-primary/15 border border-primary/25 flex items-center justify-center text-primary text-base font-bold">
                 {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
               </div>
-              <div>
-                <CardTitle className="text-base font-bold text-white">{user?.name || 'User'}</CardTitle>
-                <Badge variant={user?.role === 'admin' ? 'success' : 'secondary'} className="text-[10px] mt-1">
+              <div className="min-w-0">
+                <CardTitle className="truncate">{user?.name || 'User'}</CardTitle>
+                <Badge variant={user?.role === 'admin' ? 'success' : 'secondary'} className="text-[10px] mt-1 capitalize">
                   {user?.role || 'user'}
                 </Badge>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4 text-xs">
+          <CardContent className="space-y-3.5 text-xs">
             <div className="space-y-1">
-              <span className="text-slate-400 font-medium flex items-center space-x-1.5">
-                <Mail className="h-3.5 w-3.5 text-slate-500" />
-                <span>Email Address</span>
+              <span className="text-muted-foreground flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5" />
+                Email Address
               </span>
-              <p className="font-mono text-slate-200 break-all">{user?.email}</p>
+              <p className="font-mono text-foreground break-all">{user?.email || '—'}</p>
             </div>
 
             <div className="space-y-1">
-              <span className="text-slate-400 font-medium flex items-center space-x-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
-                <span>Account Role</span>
+              <span className="text-muted-foreground flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Role
               </span>
-              <p className="capitalize font-semibold text-indigo-300">{user?.role || 'user'}</p>
+              <p className="capitalize font-medium text-foreground">{user?.role || 'user'}</p>
             </div>
 
             <div className="space-y-1">
-              <span className="text-slate-400 font-medium flex items-center space-x-1.5">
-                <Calendar className="h-3.5 w-3.5 text-slate-500" />
-                <span>Account Created</span>
+              <span className="text-muted-foreground flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5" />
+                Member Since
               </span>
-              <p className="text-slate-300">{formatDate(user?.createdAt)}</p>
+              <p className="text-foreground">{formatDate(user?.createdAt)}</p>
             </div>
 
-            <div className="space-y-1">
-              <span className="text-slate-400 font-medium flex items-center space-x-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-slate-500" />
-                <span>User ID</span>
-              </span>
-              <p className="font-mono text-[11px] text-slate-400 truncate">{user?.userId || user?._id}</p>
+            <div className="pt-3 border-t border-border">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSignOut}
+                className="w-full text-xs text-rose-500 hover:bg-rose-500/10"
+              >
+                <LogOut className="h-3.5 w-3.5 mr-1.5" />
+                Sign Out
+              </Button>
             </div>
           </CardContent>
         </Card>
 
-        {/* Right Column: Edit Profile Form */}
-        <div className="md:col-span-2">
-          <Card className="bg-slate-900/80 border-slate-800 shadow-xl backdrop-blur-md">
+        {/* Right Column: Profile Form, Theme, Notifications, Security */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* Profile Settings */}
+          <Card>
             <CardHeader>
-              <CardTitle className="text-lg font-bold text-white">Edit Profile Information</CardTitle>
-              <CardDescription className="text-slate-400 text-xs">
-                Update your display name across the platform
+              <CardTitle>Profile Information</CardTitle>
+              <CardDescription className="text-xs">
+                Update your display name across documents, tasks, and activity logs
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleUpdate} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 block">
-                    Full Name
-                  </label>
+                  <label className="text-xs font-medium text-foreground block">Full Name</label>
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
-                      <UserIcon className="h-4 w-4" />
-                    </div>
-                    <input
-                      type="text"
+                    <UserIcon className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-950/70 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors"
+                      className="pl-9"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 block">
-                    Email Address
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
-                      <Mail className="h-4 w-4" />
-                    </div>
-                    <input
-                      type="email"
-                      disabled
-                      value={email}
-                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-950/40 border border-slate-800/60 rounded-lg text-sm text-slate-400 cursor-not-allowed"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Primary account email address cannot be changed arbitrarily.
+                  <label className="text-xs font-medium text-foreground block">Email Address</label>
+                  <Input type="email" disabled value={user?.email || ''} />
+                  <p className="text-[11px] text-muted-foreground">
+                    Primary account email is managed by workspace authentication.
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 block">
-                    Assigned Role
-                  </label>
-                  <input
-                    type="text"
-                    disabled
-                    value={user?.role || 'user'}
-                    className="w-full px-3.5 py-2.5 bg-slate-950/40 border border-slate-800/60 rounded-lg text-sm text-slate-400 capitalize cursor-not-allowed"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    Role is managed through administrator access control.
-                  </p>
-                </div>
-
-                <div className="pt-2 flex justify-end">
-                  <Button
-                    type="submit"
-                    disabled={loading}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-2.5 rounded-lg shadow-md shadow-indigo-600/25"
-                  >
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" disabled={loading} className="text-xs">
                     {loading ? (
-                      <div className="flex items-center space-x-1.5">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Saving Changes...</span>
-                      </div>
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                        Saving...
+                      </>
                     ) : (
-                      <div className="flex items-center space-x-1.5">
-                        <Save className="h-3.5 w-3.5" />
-                        <span>Save Changes</span>
-                      </div>
+                      <>
+                        <Save className="h-3.5 w-3.5 mr-1.5" />
+                        Save Changes
+                      </>
                     )}
                   </Button>
                 </div>
               </form>
+            </CardContent>
+          </Card>
+
+          {/* Theme Preferences */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Appearance</CardTitle>
+              <CardDescription className="text-xs">
+                Choose your preferred interface theme
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTheme('light')}
+                  className={`p-3.5 rounded-xl border text-left transition-colors flex items-center gap-3 ${
+                    theme === 'light'
+                      ? 'border-primary bg-primary/10 text-foreground'
+                      : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                  }`}
+                >
+                  <div className="h-8 w-8 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                    <Sun className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-foreground">Light</div>
+                    <div className="text-[11px] text-muted-foreground">Clean daylight interface</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTheme('dark')}
+                  className={`p-3.5 rounded-xl border text-left transition-colors flex items-center gap-3 ${
+                    theme === 'dark'
+                      ? 'border-primary bg-primary/10 text-foreground'
+                      : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                  }`}
+                >
+                  <div className="h-8 w-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                    <Moon className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-foreground">Dark</div>
+                    <div className="text-[11px] text-muted-foreground">Low-glare dark workspace</div>
+                  </div>
+                </button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Notification Preferences */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-primary" />
+                Notifications
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Configure which workspace updates appear in your top bar notifications
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <label className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border bg-muted/20 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-foreground">Overdue task alerts</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Highlight tasks past their deadline in the notification popover
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.overdueAlerts}
+                  onChange={() => handleToggleNotifPref('overdueAlerts')}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border bg-muted/20 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-foreground">Workspace activity feed</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Include recent document, task, and workflow updates from audit logs
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.activityFeed}
+                  onChange={() => handleToggleNotifPref('activityFeed')}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+            </CardContent>
+          </Card>
+
+          {/* Account Security */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-emerald-500" />
+                Session &amp; Security
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Authentication status for your current browser session
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="text-xs space-y-2">
+              <div className="flex items-center justify-between py-1.5 border-b border-border">
+                <span className="text-muted-foreground">Authentication</span>
+                <Badge variant="success" className="text-[10px]">JWT Bearer Active</Badge>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-muted-foreground">User Identifier</span>
+                <span className="font-mono text-[11px] text-muted-foreground">{user?.userId || user?._id || '—'}</span>
+              </div>
             </CardContent>
           </Card>
         </div>

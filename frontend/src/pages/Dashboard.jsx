@@ -4,554 +4,710 @@ import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { getDashboardSummary } from '../services/api';
-import { 
-  User as UserIcon, 
-  ShieldCheck, 
-  LogOut, 
-  FileText, 
-  CheckSquare, 
-  GitFork, 
+import { Skeleton } from '../components/ui/Skeleton';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/Dialog';
+import { Input } from '../components/ui/Input';
+import { Textarea } from '../components/ui/Textarea';
+import { Select } from '../components/ui/Select';
+import { getDashboardSummary, createDocument, createTask } from '../services/api';
+import { toast } from 'sonner';
+import {
+  FileText,
+  CheckSquare,
   ArrowRight,
-  KeyRound,
-  Layers,
-  Database,
   RefreshCw,
   Clock,
   AlertCircle,
-  Bot
+  AlertTriangle,
+  CircleDashed,
+  CheckCircle2,
+  Plus,
+  Calendar,
+  Activity,
+  Bot,
+  Loader2
 } from 'lucide-react';
 
 export function Dashboard() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState({
-    db: { connected: false, message: 'Checking...' },
     documents: [],
     documentsError: null,
     tasks: [],
     tasksError: null,
+    taskMetrics: null,
     workflows: [],
-    workflowsError: null
+    auditLogs: []
   });
-  const [taskFilter, setTaskFilter] = useState('all'); // 'all' or 'mine'
 
-  const loadDashboardData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  // Quick Create Document Modal
+  const [docModalOpen, setDocModalOpen] = useState(false);
+  const [docTitle, setDocTitle] = useState('');
+  const [docDesc, setDocDesc] = useState('');
+  const [docContent, setDocContent] = useState('');
+  const [savingDoc, setSavingDoc] = useState(false);
 
-    try {
-      const summary = await getDashboardSummary();
-      setData(summary);
-    } catch (err) {
-      console.error('Failed to load dashboard summary:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  // Quick Create Task Modal
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskDesc, setTaskDesc] = useState('');
+  const [taskPriority, setTaskPriority] = useState('medium');
+  const [taskDeadline, setTaskDeadline] = useState('');
+  const [savingTask, setSavingTask] = useState(false);
+
+  const fetchSummary = useCallback(async () => {
+    const summary = await getDashboardSummary();
+    setData(summary);
   }, []);
 
   useEffect(() => {
-    loadDashboardData();
-  }, [loadDashboardData]);
+    let active = true;
+    getDashboardSummary()
+      .then((summary) => {
+        if (active) setData(summary);
+      })
+      .catch((err) => {
+        console.error('Failed to load dashboard summary:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchSummary();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
-  const currentUserId = user?._id || user?.userId;
-  const filteredTasks = taskFilter === 'mine' && currentUserId
-    ? data.tasks.filter((t) => t.assignedTo?._id === currentUserId || t.assignedTo?.email === user?.email)
-    : data.tasks;
+  const handleQuickCreateDoc = async (e) => {
+    e.preventDefault();
+    if (!docTitle.trim()) {
+      toast.error('Document title is required');
+      return;
+    }
+    setSavingDoc(true);
+    try {
+      await createDocument({
+        title: docTitle.trim(),
+        description: docDesc.trim(),
+        content: docContent,
+        documentType: 'TEXT'
+      });
+      toast.success('Document created');
+      setDocModalOpen(false);
+      setDocTitle('');
+      setDocDesc('');
+      setDocContent('');
+      await fetchSummary();
+    } catch (err) {
+      toast.error(err.message || 'Failed to create document');
+    } finally {
+      setSavingDoc(false);
+    }
+  };
 
-  const pendingCount = data.tasks.filter((t) => t.status === 'pending' || t.status === 'todo').length;
-  const inProgressCount = data.tasks.filter((t) => t.status === 'in-progress').length;
-  const completedCount = data.tasks.filter((t) => t.status === 'completed').length;
+  const handleQuickCreateTask = async (e) => {
+    e.preventDefault();
+    if (!taskTitle.trim()) {
+      toast.error('Task title is required');
+      return;
+    }
+    setSavingTask(true);
+    try {
+      await createTask({
+        title: taskTitle.trim(),
+        description: taskDesc.trim(),
+        priority: taskPriority,
+        status: 'todo',
+        dueDate: taskDeadline ? new Date(taskDeadline) : undefined,
+        deadline: taskDeadline ? new Date(taskDeadline) : undefined
+      });
+      toast.success('Task created');
+      setTaskModalOpen(false);
+      setTaskTitle('');
+      setTaskDesc('');
+      setTaskPriority('medium');
+      setTaskDeadline('');
+      await fetchSummary();
+    } catch (err) {
+      toast.error(err.message || 'Failed to create task');
+    } finally {
+      setSavingTask(false);
+    }
+  };
 
-  const modules = [
+  const now = new Date();
+
+  const totalDocuments = data.documents.length;
+  const totalTasks = data.taskMetrics?.total ?? data.tasks.length;
+  const pendingTasks = data.taskMetrics?.todo ?? data.tasks.filter((t) => ['todo', 'pending', 'TODO'].includes(t.status)).length;
+  const inProgressTasks = data.taskMetrics?.inProgress ?? data.tasks.filter((t) => ['in-progress', 'IN_PROGRESS'].includes(t.status)).length;
+  const completedTasks = data.taskMetrics?.completed ?? data.tasks.filter((t) => ['completed', 'COMPLETED'].includes(t.status)).length;
+  const overdueTasks = data.taskMetrics?.overdue ?? data.tasks.filter((t) => {
+    const raw = t.dueDate || t.deadline;
+    return raw && !['completed', 'COMPLETED'].includes(t.status) && new Date(raw) < now;
+  }).length;
+
+  const recentDocuments = [...data.documents]
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
+    .slice(0, 5);
+
+  const upcomingDeadlines = [...data.tasks]
+    .filter((t) => (t.dueDate || t.deadline) && !['completed', 'COMPLETED'].includes(t.status))
+    .sort((a, b) => new Date(a.dueDate || a.deadline) - new Date(b.dueDate || b.deadline))
+    .slice(0, 5);
+
+  const recentActivity = data.auditLogs.length > 0
+    ? data.auditLogs
+        .filter((log) => ['Task', 'Document', 'Workflow'].includes(log.entityType))
+        .slice(0, 6)
+    : [...data.tasks]
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
+        .slice(0, 6)
+        .map((t) => ({
+          _id: t._id,
+          action: t.status === 'completed' ? 'TASK_COMPLETED' : 'TASK_UPDATED',
+          entityType: 'Task',
+          details: { title: t.title, status: t.status },
+          createdAt: t.updatedAt || t.createdAt
+        }));
+
+  const metricCards = [
     {
-      title: 'Documents Module',
-      description: 'Collaborative AI-assisted document editor and version management',
+      label: 'Total Documents',
+      value: totalDocuments,
       icon: FileText,
-      path: '/documents',
-      count: data.documents.length,
-      countLabel: 'Documents in DB',
-      color: 'from-blue-500/20 to-indigo-500/20 text-blue-400 border-blue-500/30',
-      badge: 'API Connected'
+      tone: 'text-blue-500 bg-blue-500/10',
+      to: '/documents'
     },
     {
-      title: 'Tasks Module',
-      description: 'Intelligent sprint planning, task assignment, and state machine tracking',
+      label: 'Total Tasks',
+      value: totalTasks,
       icon: CheckSquare,
-      path: '/tasks',
-      count: data.tasks.length,
-      countLabel: 'Tasks in DB',
-      color: 'from-emerald-500/20 to-teal-500/20 text-emerald-400 border-emerald-500/30',
-      badge: 'API Connected'
+      tone: 'text-primary bg-primary/10',
+      to: '/tasks'
     },
     {
-      title: 'Workflows Module',
-      description: 'Automated multi-step pipelines with deterministic triggers and execution history',
-      icon: GitFork,
-      path: '/workflows',
-      count: data.workflows.length,
-      countLabel: 'Workflows in DB',
-      color: 'from-purple-500/20 to-pink-500/20 text-purple-400 border-purple-500/30',
-      badge: 'Automation Active'
+      label: 'Pending',
+      value: pendingTasks,
+      icon: CircleDashed,
+      tone: 'text-amber-500 bg-amber-500/10',
+      to: '/tasks'
     },
     {
-      title: 'AI Studio & Assistant',
-      description: 'Local deterministic AI: rule-based chat, document summarizer, meeting notes to tasks, email drafts',
-      icon: Bot,
-      path: '/ai',
-      count: 'Local',
-      countLabel: 'Zero External Keys',
-      color: 'from-indigo-500/20 to-purple-500/20 text-indigo-400 border-indigo-500/30',
-      badge: 'Zero API Keys'
+      label: 'In Progress',
+      value: inProgressTasks,
+      icon: RefreshCw,
+      tone: 'text-sky-500 bg-sky-500/10',
+      to: '/tasks'
+    },
+    {
+      label: 'Completed',
+      value: completedTasks,
+      icon: CheckCircle2,
+      tone: 'text-emerald-500 bg-emerald-500/10',
+      to: '/tasks'
+    },
+    {
+      label: 'Overdue',
+      value: overdueTasks,
+      icon: AlertTriangle,
+      tone: overdueTasks > 0 ? 'text-rose-500 bg-rose-500/10' : 'text-muted-foreground bg-muted',
+      highlight: overdueTasks > 0,
+      to: '/tasks'
     }
   ];
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full relative z-10">
-      {/* Background glow effects */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-indigo-600/10 blur-[130px] rounded-full" />
-      </div>
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  };
 
-      {/* Header Banner */}
-      <div className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-6 rounded-2xl bg-gradient-to-r from-slate-900/90 via-slate-900/60 to-indigo-950/40 border border-slate-800 shadow-2xl backdrop-blur-md">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Authenticated Session
-            </span>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 flex items-center gap-1.5">
-              <Database className="h-3 w-3 text-indigo-400" />
-              MongoDB: {data.db.connected ? 'Connected' : 'Connecting...'}
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-            Welcome, <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-purple-400">{user?.name || 'User'}</span>
-          </h1>
-          <p className="text-slate-400 text-sm">
-            Live database records loaded from MongoDB (<code className="text-indigo-300 font-mono text-xs">ai_productivity_platform</code>) via Express REST APIs.
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header & Quick Actions */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">
+            {getGreeting()}, {user?.name?.split(' ')[0] || 'there'}
+          </h2>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            Here is your live workspace overview across documents, tasks, and deadlines.
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => loadDashboardData(true)}
+            onClick={handleRefresh}
             disabled={refreshing}
-            className="border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-300 text-xs"
+            className="text-xs"
           >
-            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
-            Refresh Data
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
           </Button>
-          <Link to="/profile">
-            <Button variant="outline" size="sm" className="border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-slate-200 text-xs">
-              <UserIcon className="h-3.5 w-3.5 mr-1.5 text-indigo-400" />
-              Profile
-            </Button>
-          </Link>
           <Button
             variant="outline"
             size="sm"
-            onClick={handleLogout}
-            className="border-slate-800 bg-slate-900/60 hover:bg-rose-950/40 hover:border-rose-800 text-slate-300 hover:text-rose-300 text-xs"
+            onClick={() => setDocModalOpen(true)}
+            className="text-xs"
           >
-            <LogOut className="h-3.5 w-3.5 mr-1.5" />
-            Logout
+            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            New Document
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setTaskModalOpen(true)}
+            className="text-xs"
+          >
+            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            New Task
           </Button>
         </div>
       </div>
 
-      {/* Database Health & Metrics Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {/* DB Connection */}
-        <Card className="bg-slate-900/60 border-slate-800/80 p-4 flex items-center space-x-3.5">
-          <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${data.db.connected ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`}>
-            <Database className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Database Status</div>
-            <div className="text-sm font-bold text-white truncate flex items-center gap-1.5 mt-0.5">
-              <span className={`h-2 w-2 rounded-full ${data.db.connected ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-              {data.db.connected ? 'Connected' : 'Offline'}
-            </div>
-          </div>
-        </Card>
-
-        {/* Documents count */}
-        <Card className="bg-slate-900/60 border-slate-800/80 p-4 flex items-center space-x-3.5">
-          <div className="h-10 w-10 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center">
-            <FileText className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Total Documents</div>
-            <div className="text-xl font-bold text-white mt-0.5">
-              {loading ? <span className="inline-block w-8 h-5 bg-slate-800 animate-pulse rounded" /> : data.documents.length}
-            </div>
-          </div>
-        </Card>
-
-        {/* Tasks count & status */}
-        <Card className="bg-slate-900/60 border-slate-800/80 p-4 flex items-center space-x-3.5">
-          <div className="h-10 w-10 rounded-xl bg-teal-500/15 text-teal-400 flex items-center justify-center">
-            <CheckSquare className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Active Tasks</div>
-            <div className="text-xl font-bold text-white mt-0.5 flex items-center gap-2">
-              {loading ? <span className="inline-block w-8 h-5 bg-slate-800 animate-pulse rounded" /> : data.tasks.length}
-              {!loading && (
-                <span className="text-[11px] font-normal text-slate-400">
-                  ({inProgressCount} in-progress, {pendingCount} pending, {completedCount} done)
-                </span>
-              )}
-            </div>
-          </div>
-        </Card>
-
-        {/* Workflows count */}
-        <Card className="bg-slate-900/60 border-slate-800/80 p-4 flex items-center space-x-3.5">
-          <div className="h-10 w-10 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center">
-            <GitFork className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Workflows</div>
-            <div className="text-xl font-bold text-white mt-0.5">
-              {loading ? <span className="inline-block w-8 h-5 bg-slate-800 animate-pulse rounded" /> : data.workflows.length}
-            </div>
-          </div>
-        </Card>
+      {/* KPI Metrics Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {metricCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link key={card.label} to={card.to} className="block group">
+              <Card
+                className={`p-4 hover:border-primary/40 transition-colors h-full ${
+                  card.highlight ? 'border-rose-500/40 bg-rose-500/5' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {card.label}
+                  </span>
+                  <div className={`h-7 w-7 rounded-md flex items-center justify-center ${card.tone}`}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+                <div className="mt-2.5 text-2xl font-bold text-foreground">
+                  {loading ? <Skeleton className="h-7 w-10" /> : card.value}
+                </div>
+              </Card>
+            </Link>
+          );
+        })}
       </div>
 
-      {/* User Context & Security Badges Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-        {/* Name & Identity */}
-        <Card className="bg-slate-900/70 border-slate-800 shadow-xl hover:border-slate-700 transition-all">
-          <CardHeader className="pb-2">
+      {/* Main Content Grid: Recent Documents + Upcoming Deadlines */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Recent Documents */}
+        <Card className="flex flex-col">
+          <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-center justify-between">
-              <div className="h-10 w-10 rounded-xl bg-indigo-500/15 flex items-center justify-center text-indigo-400">
-                <UserIcon className="h-5 w-5" />
-              </div>
-              <Badge variant="success">Active</Badge>
-            </div>
-            <CardTitle className="text-base font-bold mt-3">User Identity</CardTitle>
-            <CardDescription className="text-slate-400 text-xs">Authenticated Profile</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">Name:</span>
-              <span className="font-semibold text-slate-200">{user?.name}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">Email:</span>
-              <span className="font-mono text-indigo-300">{user?.email}</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-400">Assigned Team:</span>
-              <span className="text-slate-200 font-medium">
-                {user?.team?.name || (typeof user?.team === 'string' ? user?.team : 'Engineering Core')}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Role & Privileges */}
-        <Card className="bg-slate-900/70 border-slate-800 shadow-xl hover:border-slate-700 transition-all">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-10 w-10 rounded-xl bg-purple-500/15 flex items-center justify-center text-purple-400">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
-              <Badge variant={user?.role === 'admin' ? 'success' : 'secondary'} className="capitalize">
-                {user?.role || 'user'}
-              </Badge>
-            </div>
-            <CardTitle className="text-base font-bold mt-3">Role & Access Level</CardTitle>
-            <CardDescription className="text-slate-400 text-xs">Role-Based Authorization</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">Assigned Role:</span>
-              <span className="font-semibold uppercase tracking-wider text-purple-300">{user?.role || 'user'}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">API Access:</span>
-              <span className="text-emerald-400 font-medium">Protected Resources ✓</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-400">Permissions:</span>
-              <span className="text-slate-300">{user?.role === 'admin' ? 'Full Administrator' : 'Standard Member'}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Session & Security */}
-        <Card className="bg-slate-900/70 border-slate-800 shadow-xl hover:border-slate-700 transition-all">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-10 w-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400">
-                <KeyRound className="h-5 w-5" />
-              </div>
-              <Badge variant="outline" className="border-emerald-500/30 text-emerald-400 bg-emerald-500/10">
-                JWT Active
-              </Badge>
-            </div>
-            <CardTitle className="text-base font-bold mt-3">Security & Token</CardTitle>
-            <CardDescription className="text-slate-400 text-xs">Cryptographic Session Guard</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">Token Type:</span>
-              <span className="font-mono text-slate-200">Bearer JWT (HS256)</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-800/80">
-              <span className="text-slate-400">Password Hashing:</span>
-              <span className="text-emerald-400 font-medium">Bcrypt (Salt 10) ✓</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-400">Isolation:</span>
-              <span className="text-indigo-300 font-medium">User Context Enforced</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Database Content: Live Documents & Live Tasks Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10">
-        {/* Recent Documents Live Card */}
-        <Card className="bg-slate-900/80 border-slate-800 shadow-xl flex flex-col justify-between">
-          <CardHeader className="pb-3 border-b border-slate-800/80">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="h-8 w-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center">
-                  <FileText className="h-4 w-4" />
-                </div>
-                <div>
-                  <CardTitle className="text-base font-bold text-white">Live Documents</CardTitle>
-                  <CardDescription className="text-xs text-slate-400">Fetched from MongoDB `documents` collection</CardDescription>
-                </div>
+              <div>
+                <CardTitle>Recent Documents</CardTitle>
+                <CardDescription className="text-xs mt-0.5">
+                  Latest notes and uploaded files in your workspace
+                </CardDescription>
               </div>
               <Link to="/documents">
-                <Button variant="ghost" size="sm" className="text-xs text-indigo-400 hover:text-indigo-300 h-8 px-2">
-                  View All <ArrowRight className="h-3 w-3 ml-1" />
+                <Button variant="ghost" size="sm" className="text-xs h-8">
+                  View all <ArrowRight className="h-3.5 w-3.5 ml-1" />
                 </Button>
               </Link>
             </div>
           </CardHeader>
+
           <CardContent className="pt-4 flex-1">
             {loading ? (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="p-3 rounded-lg bg-slate-800/40 animate-pulse space-y-2">
-                    <div className="h-4 bg-slate-700/60 rounded w-3/4" />
-                    <div className="h-3 bg-slate-700/40 rounded w-1/2" />
-                  </div>
+                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
                 ))}
               </div>
             ) : data.documentsError ? (
-              <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-center space-y-2">
-                <AlertCircle className="h-6 w-6 text-rose-400 mx-auto" />
-                <p className="text-xs text-rose-300">{data.documentsError}</p>
-                <Button size="sm" variant="outline" onClick={() => loadDashboardData(true)} className="text-xs border-rose-800">
+              <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/25 text-center space-y-2">
+                <AlertCircle className="h-5 w-5 text-rose-500 mx-auto" />
+                <p className="text-xs text-rose-500">{data.documentsError}</p>
+                <Button size="sm" variant="outline" onClick={handleRefresh} className="text-xs">
                   Retry
                 </Button>
               </div>
-            ) : data.documents.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs">
-                No documents found in database.
-              </div>
+            ) : recentDocuments.length === 0 ? (
+              <EmptyState
+                icon={FileText}
+                title="No documents yet"
+                description="Create your first markdown note or upload a file to build your workspace knowledge base."
+                action={
+                  <Button size="sm" onClick={() => setDocModalOpen(true)} className="text-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1.5" />
+                    Create Document
+                  </Button>
+                }
+              />
             ) : (
-              <div className="space-y-3">
-                {data.documents.slice(0, 3).map((doc) => (
-                  <div key={doc._id} className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800/80 hover:border-slate-700 transition-all">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-slate-200 line-clamp-1">{doc.title}</h4>
-                      {doc.team?.name && (
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 shrink-0">
-                          {doc.team.name}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-400 line-clamp-2 mt-1">
-                      {doc.content}
-                    </p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800/60">
-                      <span>Uploader: <span className="text-slate-300">{doc.uploadedBy?.name || 'Dev Admin'}</span></span>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {new Date(doc.createdAt).toLocaleDateString()}
+              <div className="divide-y divide-border">
+                {recentDocuments.map((doc) => {
+                  const isFile = doc.documentType === 'FILE' || Boolean(doc.fileUrl);
+                  return (
+                    <button
+                      key={doc._id}
+                      type="button"
+                      onClick={() => navigate(`/documents?q=${encodeURIComponent(doc.title)}`)}
+                      className="w-full py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-80 transition-opacity"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-foreground truncate">{doc.title}</span>
+                          <Badge variant={isFile ? 'info' : 'secondary'} className="text-[10px] shrink-0">
+                            {isFile ? 'File' : 'Note'}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                          {doc.description || doc.originalFileName || doc.content || 'No description'}
+                        </p>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground shrink-0">
+                        {new Date(doc.updatedAt || doc.createdAt).toLocaleDateString()}
                       </span>
-                    </div>
-                  </div>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </CardContent>
-          <CardFooter className="border-t border-slate-800/60 pt-3 text-xs text-slate-400 flex justify-between">
-            <span>Showing {Math.min(3, data.documents.length)} of {data.documents.length} records</span>
-            <Link to="/documents" className="text-indigo-400 hover:underline">Manage Documents</Link>
+
+          <CardFooter className="border-t border-border pt-3 justify-between text-xs text-muted-foreground">
+            <span>{totalDocuments} total documents</span>
+            <Link to="/documents" className="text-primary hover:underline font-medium">
+              Open Documents
+            </Link>
           </CardFooter>
         </Card>
 
-        {/* Live Tasks Card */}
-        <Card className="bg-slate-900/80 border-slate-800 shadow-xl flex flex-col justify-between">
-          <CardHeader className="pb-3 border-b border-slate-800/80">
+        {/* Upcoming Deadlines */}
+        <Card className="flex flex-col">
+          <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="h-8 w-8 rounded-lg bg-teal-500/15 text-teal-400 flex items-center justify-center">
-                  <CheckSquare className="h-4 w-4" />
-                </div>
-                <div>
-                  <CardTitle className="text-base font-bold text-white">Live Tasks</CardTitle>
-                  <CardDescription className="text-xs text-slate-400">Fetched from MongoDB `tasks` collection</CardDescription>
-                </div>
+              <div>
+                <CardTitle>Upcoming Deadlines</CardTitle>
+                <CardDescription className="text-xs mt-0.5">
+                  Open tasks ordered by nearest due date
+                </CardDescription>
               </div>
-              <div className="flex items-center space-x-1">
-                <Button
-                  variant={taskFilter === 'all' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => setTaskFilter('all')}
-                  className="h-7 px-2 text-[11px]"
-                >
-                  All ({data.tasks.length})
+              <Link to="/tasks">
+                <Button variant="ghost" size="sm" className="text-xs h-8">
+                  Open board <ArrowRight className="h-3.5 w-3.5 ml-1" />
                 </Button>
-                <Button
-                  variant={taskFilter === 'mine' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => setTaskFilter('mine')}
-                  className="h-7 px-2 text-[11px]"
-                >
-                  My Tasks
-                </Button>
-              </div>
+              </Link>
             </div>
           </CardHeader>
+
           <CardContent className="pt-4 flex-1">
             {loading ? (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="p-3 rounded-lg bg-slate-800/40 animate-pulse space-y-2">
-                    <div className="h-4 bg-slate-700/60 rounded w-3/4" />
-                    <div className="h-3 bg-slate-700/40 rounded w-1/2" />
-                  </div>
+                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
                 ))}
               </div>
             ) : data.tasksError ? (
-              <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-center space-y-2">
-                <AlertCircle className="h-6 w-6 text-rose-400 mx-auto" />
-                <p className="text-xs text-rose-300">{data.tasksError}</p>
-                <Button size="sm" variant="outline" onClick={() => loadDashboardData(true)} className="text-xs border-rose-800">
+              <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/25 text-center space-y-2">
+                <AlertCircle className="h-5 w-5 text-rose-500 mx-auto" />
+                <p className="text-xs text-rose-500">{data.tasksError}</p>
+                <Button size="sm" variant="outline" onClick={handleRefresh} className="text-xs">
                   Retry
                 </Button>
               </div>
-            ) : filteredTasks.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs">
-                {taskFilter === 'mine' ? 'No tasks currently assigned to you.' : 'No tasks found in database.'}
-              </div>
+            ) : upcomingDeadlines.length === 0 ? (
+              <EmptyState
+                icon={Calendar}
+                title="No upcoming deadlines"
+                description="Tasks with due dates that are still pending or in progress will appear here."
+                action={
+                  <Button size="sm" onClick={() => setTaskModalOpen(true)} className="text-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1.5" />
+                    Schedule Task
+                  </Button>
+                }
+              />
             ) : (
-              <div className="space-y-3">
-                {filteredTasks.slice(0, 3).map((task) => (
-                  <div key={task._id} className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800/80 hover:border-slate-700 transition-all">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-slate-200 line-clamp-1">{task.title}</h4>
-                      <div className="flex items-center space-x-1 shrink-0">
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${
-                          task.priority === 'high' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30' :
-                          task.priority === 'medium' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30' :
-                          'bg-slate-500/15 text-slate-400 border border-slate-500/30'
-                        }`}>
-                          {task.priority}
-                        </span>
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${
-                          task.status === 'completed' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' :
-                          task.status === 'in-progress' ? 'bg-blue-500/15 text-blue-400 border border-blue-500/30' :
-                          'bg-slate-700/40 text-slate-300 border border-slate-600/30'
-                        }`}>
-                          {task.status}
-                        </span>
+              <div className="divide-y divide-border">
+                {upcomingDeadlines.map((task) => {
+                  const due = new Date(task.dueDate || task.deadline);
+                  const isOverdue = due < now;
+                  return (
+                    <button
+                      key={task._id}
+                      type="button"
+                      onClick={() => navigate(`/tasks?q=${encodeURIComponent(task.title)}`)}
+                      className="w-full py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-80 transition-opacity"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-foreground truncate">{task.title}</span>
+                          <Badge
+                            variant={
+                              task.priority === 'urgent' || task.priority === 'high'
+                                ? 'error'
+                                : task.priority === 'medium'
+                                ? 'warning'
+                                : 'secondary'
+                            }
+                            className="text-[10px] capitalize shrink-0"
+                          >
+                            {task.priority || 'medium'}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                          Assignee: {task.assignedTo?.name || task.assignee?.name || 'Unassigned'}
+                        </p>
                       </div>
+                      <span className={`text-xs font-medium shrink-0 flex items-center gap-1 ${isOverdue ? 'text-rose-500' : 'text-muted-foreground'}`}>
+                        <Clock className="h-3 w-3" />
+                        {due.toLocaleDateString()}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+
+          <CardFooter className="border-t border-border pt-3 justify-between text-xs text-muted-foreground">
+            <span>{overdueTasks > 0 ? `${overdueTasks} overdue` : 'All deadlines on track'}</span>
+            <Link to="/tasks" className="text-primary hover:underline font-medium">
+              Manage Tasks
+            </Link>
+          </CardFooter>
+        </Card>
+      </div>
+
+      {/* Recent Activity + Quick Shortcuts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-3 border-b border-border">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-primary" />
+                <div>
+                  <CardTitle>Recent Activity</CardTitle>
+                  <CardDescription className="text-xs mt-0.5">
+                    Latest updates recorded across tasks, documents, and workflows
+                  </CardDescription>
+                </div>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="pt-4">
+            {loading ? (
+              <div className="space-y-2.5">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-10 w-full rounded-lg" />
+                ))}
+              </div>
+            ) : recentActivity.length === 0 ? (
+              <EmptyState
+                icon={Activity}
+                title="No activity yet"
+                description="Creating tasks, updating statuses, or uploading documents will show up in your activity timeline."
+              />
+            ) : (
+              <div className="divide-y divide-border">
+                {recentActivity.map((item) => (
+                  <div key={item._id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-foreground capitalize truncate">
+                        {(item.action || 'ACTIVITY').replaceAll('_', ' ').toLowerCase()}
+                        {item.details?.title ? ` — ${item.details.title}` : ''}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {item.user?.name ? `${item.user.name} • ` : ''}
+                        {item.entityType}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-400 line-clamp-2 mt-1">
-                      {task.description}
-                    </p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800/60">
-                      <span>Assignee: <span className="text-slate-300">{task.assignedTo?.name || 'Unassigned'}</span></span>
-                      {task.dueDate && (
-                        <span className="flex items-center text-[10px] text-slate-400">
-                          <Clock className="h-3 w-3 mr-1 text-slate-500" />
-                          Due {new Date(task.dueDate).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
+                    <span className="text-[11px] text-muted-foreground shrink-0">
+                      {new Date(item.createdAt).toLocaleString()}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
           </CardContent>
-          <CardFooter className="border-t border-slate-800/60 pt-3 text-xs text-slate-400 flex justify-between">
-            <span>Showing {Math.min(3, filteredTasks.length)} of {filteredTasks.length} tasks</span>
-            <Link to="/tasks" className="text-teal-400 hover:underline">Manage All Tasks</Link>
-          </CardFooter>
+        </Card>
+
+        {/* Quick Workspace Actions */}
+        <Card>
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle>Quick Actions</CardTitle>
+            <CardDescription className="text-xs mt-0.5">
+              Jump directly to common workflows
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-2">
+            <Button
+              variant="outline"
+              onClick={() => setDocModalOpen(true)}
+              className="w-full justify-between text-xs h-9"
+            >
+              <span className="flex items-center gap-2">
+                <FileText className="h-3.5 w-3.5 text-blue-500" />
+                Create a Markdown Note
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setTaskModalOpen(true)}
+              className="w-full justify-between text-xs h-9"
+            >
+              <span className="flex items-center gap-2">
+                <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
+                Add a Task to Kanban
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            </Button>
+            <Link to="/ai" className="block">
+              <Button variant="outline" className="w-full justify-between text-xs h-9">
+                <span className="flex items-center gap-2">
+                  <Bot className="h-3.5 w-3.5 text-primary" />
+                  Open AI Studio
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+              </Button>
+            </Link>
+            <Link to="/workflows" className="block">
+              <Button variant="outline" className="w-full justify-between text-xs h-9">
+                <span className="flex items-center gap-2">
+                  <Activity className="h-3.5 w-3.5 text-amber-500" />
+                  Manage Workflows ({loading ? '…' : data.workflows.length})
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+              </Button>
+            </Link>
+          </CardContent>
         </Card>
       </div>
 
-      {/* Feature Modules Section */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
-            <Layers className="h-5 w-5 text-indigo-400" />
-            <span>Platform Application Modules</span>
-          </h2>
-          <span className="text-xs text-slate-400">Connected to MongoDB Layered APIs</span>
-        </div>
+      {/* Quick Create Document Dialog */}
+      <Dialog open={docModalOpen} onOpenChange={setDocModalOpen}>
+        <DialogContent onClose={() => setDocModalOpen(false)}>
+          <form onSubmit={handleQuickCreateDoc}>
+            <DialogHeader>
+              <DialogTitle>New Document</DialogTitle>
+              <DialogDescription>Create a new note in your Documents workspace.</DialogDescription>
+            </DialogHeader>
+            <div className="p-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">Title</label>
+                <Input
+                  required
+                  value={docTitle}
+                  onChange={(e) => setDocTitle(e.target.value)}
+                  placeholder="e.g. Q4 Product Roadmap"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">Description</label>
+                <Input
+                  value={docDesc}
+                  onChange={(e) => setDocDesc(e.target.value)}
+                  placeholder="Short summary (optional)"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">Content</label>
+                <Textarea
+                  rows={5}
+                  value={docContent}
+                  onChange={(e) => setDocContent(e.target.value)}
+                  placeholder="Write markdown or plain text..."
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setDocModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={savingDoc}>
+                {savingDoc && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+                Create Document
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {modules.map((m) => {
-            const Icon = m.icon;
-            return (
-              <Card key={m.path} className="bg-slate-900/80 border-slate-800 shadow-xl hover:border-slate-700 transition-all flex flex-col justify-between group">
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${m.color} flex items-center justify-center border shadow-md`}>
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <Badge variant="outline" className="border-slate-700 text-slate-300 bg-slate-800/60 text-[11px]">
-                      {m.badge}
-                    </Badge>
-                  </div>
-                  <CardTitle className="text-lg font-bold text-white mt-4 group-hover:text-indigo-300 transition-colors">
-                    {m.title}
-                  </CardTitle>
-                  <CardDescription className="text-slate-400 text-xs leading-relaxed">
-                    {m.description}
-                  </CardDescription>
-                  <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-                    <span className="text-slate-400">{m.countLabel}:</span>
-                    <span className="font-bold text-indigo-300">{loading ? '...' : m.count}</span>
-                  </div>
-                </CardHeader>
-                <CardFooter className="border-t border-slate-800/80 pt-4">
-                  <Link to={m.path} className="w-full">
-                    <Button variant="outline" size="sm" className="w-full border-slate-800 bg-slate-950/60 hover:bg-indigo-600 hover:border-indigo-600 text-slate-300 hover:text-white transition-all text-xs justify-between">
-                      <span>Open {m.title.replace(' Module', '')}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </Link>
-                </CardFooter>
-              </Card>
-            );
-          })}
-        </div>
-      </div>
+      {/* Quick Create Task Dialog */}
+      <Dialog open={taskModalOpen} onOpenChange={setTaskModalOpen}>
+        <DialogContent onClose={() => setTaskModalOpen(false)}>
+          <form onSubmit={handleQuickCreateTask}>
+            <DialogHeader>
+              <DialogTitle>New Task</DialogTitle>
+              <DialogDescription>Add a task directly to your To-Do column.</DialogDescription>
+            </DialogHeader>
+            <div className="p-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">Task Title</label>
+                <Input
+                  required
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  placeholder="e.g. Review sprint deliverables"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">Description</label>
+                <Textarea
+                  rows={3}
+                  value={taskDesc}
+                  onChange={(e) => setTaskDesc(e.target.value)}
+                  placeholder="Context or acceptance criteria (optional)"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">Priority</label>
+                  <Select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value)}>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">Due Date</label>
+                  <Input
+                    type="date"
+                    value={taskDeadline}
+                    onChange={(e) => setTaskDeadline(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setTaskModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={savingTask}>
+                {savingTask && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+                Create Task
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
