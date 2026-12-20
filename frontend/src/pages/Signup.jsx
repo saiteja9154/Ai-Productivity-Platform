@@ -85,7 +85,7 @@ export function Signup() {
               Create your account
             </CardTitle>
             <CardDescription className="text-xs mt-1">
-              Set up your AI Productivity workspace in seconds
+              Set up your Synvora workspace in seconds
             </CardDescription>
           </CardHeader>
 
@@ -218,3 +218,4 @@ export function Signup() {
 }
 
 export default Signup;
+

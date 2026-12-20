@@ -1,3 +1,4 @@
+import { SynvoraMark } from '../components/SynvoraMark';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -69,13 +70,13 @@ function SidebarBody({
           onClick={() => mobile && onCloseMobile()}
           className="flex items-center gap-2.5 min-w-0"
         >
-          <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-sm">
-            <Sparkles className="h-4 w-4" />
+          <div className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 shadow-sm">
+            <SynvoraMark className="h-8 w-8" />
           </div>
           {(mobile || !sidebarCollapsed) && (
             <div className="min-w-0">
               <div className="text-sm font-semibold text-foreground truncate leading-tight">
-                AI Productivity
+                Synvora
               </div>
               <div className="text-[11px] text-muted-foreground truncate">
                 Workspace
@@ -762,3 +763,4 @@ export function AppLayout() {
 }
 
 export default AppLayout;
+

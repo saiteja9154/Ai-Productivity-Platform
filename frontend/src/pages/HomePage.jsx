@@ -212,7 +212,7 @@ export function HomePage() {
       {/* Footer */}
       <footer className="border-t border-border bg-card/40 py-5 px-4 sm:px-6">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>AI Productivity Platform © {new Date().getFullYear()}</span>
+          <span>Synvora © {new Date().getFullYear()}</span>
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -238,3 +238,4 @@ export function HomePage() {
 }
 
 export default HomePage;
+

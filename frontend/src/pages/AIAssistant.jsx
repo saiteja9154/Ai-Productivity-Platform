@@ -289,7 +289,7 @@ export function AIAssistant() {
     dueDate: '',
     description: '',
     meetingTitle: '',
-    projectName: 'AI Productivity Platform',
+    projectName: 'Synvora',
     theme: ''
   });
   const [generatedDraft, setGeneratedDraft] = useState('');
@@ -1007,3 +1007,4 @@ export function AIAssistant() {
 }
 
 export default AIAssistant;
+

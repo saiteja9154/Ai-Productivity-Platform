@@ -1,3 +1,4 @@
+import { SynvoraMark } from './SynvoraMark';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -35,11 +36,11 @@ export function Navbar() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
         {/* Brand */}
         <Link to="/" onClick={closeMenu} className="flex items-center gap-2.5 group">
-          <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
-            <Sparkles className="h-4 w-4" />
+          <div className="h-8 w-8 rounded-lg flex items-center justify-center shadow-sm">
+            <SynvoraMark className="h-8 w-8" />
           </div>
           <span className="font-semibold text-sm tracking-tight text-foreground">
-            AI Productivity
+            Synvora
           </span>
         </Link>
 
@@ -160,3 +161,4 @@ export function Navbar() {
 }
 
 export default Navbar;
+
