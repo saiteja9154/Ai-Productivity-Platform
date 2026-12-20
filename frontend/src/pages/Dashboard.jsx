@@ -240,13 +240,13 @@ export function Dashboard() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header & Quick Actions */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="sv-dashboard-heading flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground">
+          <div className="sv-eyebrow mb-2">WORKSPACE OVERVIEW</div><h2 className="text-3xl font-bold tracking-tight text-foreground">
             {getGreeting()}, {user?.name?.split(' ')[0] || 'there'}
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Here is your live workspace overview across documents, tasks, and deadlines.
+            Your workspace at a glance. Track progress, upcoming deadlines, and recent activity.
           </p>
         </div>
 
@@ -713,3 +713,4 @@ export function Dashboard() {
 }
 
 export default Dashboard;
+
