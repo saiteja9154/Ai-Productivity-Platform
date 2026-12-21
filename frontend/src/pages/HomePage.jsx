@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SynvoraMark } from '../components/SynvoraMark';
-import { FileText, CheckSquare, Bot, GitFork, ArrowUpRight, ArrowRight, LayoutDashboard, CalendarDays, CircleCheck, Layers } from 'lucide-react';
+import { FileText, CheckSquare, Bot, GitFork, ArrowRight, Sparkles } from 'lucide-react';
 
 const modules = [
   { title: 'Documents', description: 'Keep your team’s knowledge organized with searchable notes and files.', icon: FileText, color: 'violet' },
@@ -12,20 +12,17 @@ const modules = [
 ];
 
 function WorkspacePreview() {
-  return <div className="sv-preview" aria-label="Illustrative workspace preview">
-    <div className="sv-preview-bar"><div className="flex gap-1.5"><i/><i/><i/></div><span>Workspace overview</span><Layers size={15}/></div>
-    <div className="sv-preview-body">
-      <div className="sv-preview-side"><SynvoraMark className="h-8 w-8"/>{[LayoutDashboard, FileText, CheckSquare, Bot, GitFork].map((Icon, i) => <div key={i} className={i === 0 ? 'sv-preview-active' : ''}><Icon size={17}/></div>)}</div>
-      <div className="sv-preview-main">
-        <div className="sv-eyebrow">WORKSPACE / OVERVIEW</div>
-        <h3>Team overview</h3><p>A clear view of your work.</p>
-        <div className="sv-preview-stats">{[['Tasks','24'],['Documents','12'],['Workflows','4']].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
-        <div className="sv-preview-list"><div className="flex items-center justify-between"><strong>Upcoming work</strong><CalendarDays size={15}/></div>
-          {['Review project brief','Prepare sprint plan','Update team notes'].map((t,i) => <div className="sv-preview-row" key={t}><CircleCheck size={16}/><span>{t}</span><small>{['Today','Tomorrow','This week'][i]}</small></div>)}
-        </div>
-      </div>
-    </div>
-    <div className="sv-preview-caption">Illustrative workspace preview</div>
+  return <div className="sv-art" role="img" aria-label="Synvora connects documents, tasks, AI and workflows in one workspace">
+    <div className="sv-art-glow"/>
+    <svg className="sv-art-orbits" viewBox="0 0 600 480" aria-hidden="true">
+      <defs><linearGradient id="sv-orbit-gradient" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#a48aff" stopOpacity=".18"/><stop offset=".5" stopColor="#8b6cff" stopOpacity=".85"/><stop offset="1" stopColor="#63c9ff" stopOpacity=".25"/></linearGradient></defs>
+      <g fill="none" stroke="url(#sv-orbit-gradient)"><ellipse cx="300" cy="240" rx="244" ry="112" transform="rotate(-24 300 240)"/><ellipse cx="300" cy="240" rx="244" ry="112" transform="rotate(24 300 240)"/><circle cx="300" cy="240" r="151" strokeDasharray="3 7"/></g>
+      <g fill="#a88bff"><circle cx="92" cy="299" r="4"/><circle cx="492" cy="150" r="4"/><circle cx="413" cy="353" r="3"/></g>
+    </svg>
+    <div className="sv-art-core"><div className="sv-art-core-inner"><SynvoraMark className="sv-art-logo"/></div></div>
+    {[{Icon:FileText, label:'Documents', pos:'docs'}, {Icon:CheckSquare, label:'Tasks', pos:'tasks'}, {Icon:Bot, label:'AI Studio', pos:'ai'}, {Icon:GitFork, label:'Workflows', pos:'flows'}].map(({Icon,label,pos}) =>
+      <div className={'sv-art-node '+pos} key={pos}><span><Icon size={20}/></span>{label}</div>)}
+    <Sparkles className="sv-art-spark" size={22} aria-hidden="true"/>
   </div>;
 }
 
