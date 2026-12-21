@@ -1,4 +1,4 @@
-import { SynvoraMark } from './SynvoraMark';
+import { SynvoraRibbon } from './SynvoraRibbon';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -36,9 +36,7 @@ export function Navbar() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
         {/* Brand */}
         <Link to="/" onClick={closeMenu} className="flex items-center gap-2.5 group">
-          <div className="h-8 w-8 rounded-lg flex items-center justify-center shadow-sm">
-            <SynvoraMark className="h-8 w-8" />
-          </div>
+          <SynvoraRibbon className="sv-header-ribbon" />
           <span className="font-semibold text-sm tracking-tight text-foreground">
             Synvora
           </span>

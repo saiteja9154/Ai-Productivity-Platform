@@ -70,9 +70,7 @@ function SidebarBody({
           onClick={() => mobile && onCloseMobile()}
           className="flex items-center gap-2.5 min-w-0"
         >
-          <div className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 shadow-sm">
-            <SynvoraMark className="h-8 w-8" />
-          </div>
+          <SynvoraMark className="h-8 w-8 shrink-0" />
           {(mobile || !sidebarCollapsed) && (
             <div className="min-w-0">
               <div className="text-sm font-semibold text-foreground truncate leading-tight">

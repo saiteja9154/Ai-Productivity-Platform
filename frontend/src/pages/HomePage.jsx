@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SynvoraMark } from '../components/SynvoraMark';
+import { SynvoraRibbon } from '../components/SynvoraRibbon';
 import { FileText, CheckSquare, Bot, GitFork, ArrowRight, Sparkles } from 'lucide-react';
 
 const modules = [
@@ -19,7 +20,7 @@ function WorkspacePreview() {
       <g fill="none" stroke="url(#sv-orbit-gradient)"><ellipse cx="300" cy="240" rx="244" ry="112" transform="rotate(-24 300 240)"/><ellipse cx="300" cy="240" rx="244" ry="112" transform="rotate(24 300 240)"/><circle cx="300" cy="240" r="151" strokeDasharray="3 7"/></g>
       <g fill="#a88bff"><circle cx="92" cy="299" r="4"/><circle cx="492" cy="150" r="4"/><circle cx="413" cy="353" r="3"/></g>
     </svg>
-    <div className="sv-art-core"><div className="sv-art-core-inner"><SynvoraMark className="sv-art-logo"/></div></div>
+    <div className="sv-art-ribbon"><SynvoraRibbon className="sv-hero-ribbon"/></div>
     {[{Icon:FileText, label:'Documents', pos:'docs'}, {Icon:CheckSquare, label:'Tasks', pos:'tasks'}, {Icon:Bot, label:'AI Studio', pos:'ai'}, {Icon:GitFork, label:'Workflows', pos:'flows'}].map(({Icon,label,pos}) =>
       <div className={'sv-art-node '+pos} key={pos}><span><Icon size={20}/></span>{label}</div>)}
     <Sparkles className="sv-art-spark" size={22} aria-hidden="true"/>
